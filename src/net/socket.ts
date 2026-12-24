@@ -21,6 +21,8 @@ export class Link implements Sender {
   private retry = 0;
   private timer = 0;
   private stopped = false;
+  /** Intentos que quedan si la sala no aparece: al reiniciarse el servidor, el móvil puede llegar antes que la TV. */
+  private patience = 0;
 
   constructor(private opts: Options) {
     this.connect();
@@ -44,7 +46,13 @@ export class Link implements Sender {
       } catch {
         return;
       }
+      if (msg.t === 'joined') this.patience = 8;
       if (msg.t === 'error') {
+        if (this.patience-- > 0) {
+          this.retry = 2;
+          ws.close();
+          return;
+        }
         this.stop();
         this.opts.onStatus('no-room');
         return;
@@ -65,6 +73,16 @@ export class Link implements Sender {
 
   send(msg: WireMessage) {
     if (this.ws?.readyState === 1) this.ws.send(JSON.stringify(msg));
+  }
+
+  /** Un corte de WiFi puede dejar el socket abierto pero muerto: se tira y se abre otro. */
+  reconnect() {
+    if (this.stopped) return;
+    const dead = this.ws;
+    this.ws = null;
+    dead?.close();
+    clearTimeout(this.timer);
+    this.connect();
   }
 
   /** Una pose vieja no sirve de nada: con cola pendiente se descarta en vez de acumular retraso. */

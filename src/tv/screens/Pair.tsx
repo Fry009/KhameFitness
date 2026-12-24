@@ -55,7 +55,7 @@ export function Pair() {
           </ol>
           {info?.pair
             ? <p className="fine">{info.bluetooth ? `¿Sin WiFi? Empareja el móvil por Bluetooth con «${info.bluetooth}» y elígela en la app.` : ''}</p>
-            : <p className="fine">Código <b className="code">{room || '·····'}</b> en {info?.phoneUrls[0]?.replace('https://', '') ?? '…'}/movil. El móvil avisará de que el certificado es casero: acepta para continuar.</p>}
+            : <p className="fine">Código <b className="code">{room || '·····'}</b> en {info?.phoneUrls[0]?.replace('https://', '') ?? '…'}/movil. El móvil avisará de que el certificado es casero: acepta para continuar. Con la app KhameBox Móvil no hace falta: elige este PC en la lista{info?.bluetooth ? `, o «${info.bluetooth}» por Bluetooth` : ''}.</p>}
           {link !== 'open' && <p className="alert">Sin conexión con el servidor. Reintentando…</p>}
         </div>
       </section>

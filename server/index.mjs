@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import selfsigned from 'selfsigned';
+import { announceWifi, listenBluetooth, watchCable } from './links.mjs';
 import { createRelay } from './relay.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -149,7 +150,8 @@ if (DEV) {
   });
 }
 
-createRelay([httpServer, httpsServer], { exclusive: !DEV });
+const atHome = !process.env.PUBLIC_URL;
+createRelay([httpServer, httpsServer], { exclusive: !DEV, local: atHome });
 
 for (const [server, port] of [[httpServer, HTTP_PORT], [httpsServer, HTTPS_PORT]]) {
   server.on('error', (err) => {
@@ -164,3 +166,20 @@ for (const ip of ips.length ? ips : ['localhost']) console.log(`  Televisión:  
 for (const url of phoneUrls) console.log(`  Móvil:       ${url}/movil  (o escanea el QR de la TV)`);
 if (!ips.length) console.log('\n  No se pudo detectar la IP local. Indícala con KB_HOST=192.168.x.x');
 console.log('');
+
+if (atHome) {
+  const stops = [
+    announceWifi(HTTP_PORT, certIps[0]),
+    watchCable(HTTP_PORT),
+    listenBluetooth(HTTP_PORT, (name) => {
+      info.bluetooth = name ?? undefined;
+      if (name) console.log(`  Bluetooth: listo. Empareja el móvil con «${name}» y elígelo en la app.`);
+    }),
+  ];
+  for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => {
+      setTimeout(() => process.exit(0), 1000).unref();
+      void Promise.all(stops.map((stop) => stop())).then(() => process.exit(0));
+    });
+  }
+}

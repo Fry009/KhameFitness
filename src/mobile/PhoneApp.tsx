@@ -6,6 +6,7 @@ import { Link, type LinkStatus } from '../net/socket';
 import { BodyAnimator } from '../pose/simulator';
 import type { Move, PoseFrame } from '../pose/types';
 import { CAL_TEXT, Silhouette } from '../ui/framing';
+import { loadDetector } from './detector';
 import { Tracker, type TrackerState } from './tracker';
 import './phone.css';
 
@@ -24,6 +25,7 @@ const CAMERA_HELP: Partial<Record<TrackerState['camera'], string>> = {
   missing: 'No se encuentra ninguna cámara en este dispositivo.',
   insecure: 'El navegador solo permite la cámara con conexión segura. Abre la dirección que empieza por https:// o usa la app de Android.',
   failed: 'No se pudo abrir la cámara. Cierra otras apps que la estén usando e inténtalo de nuevo.',
+  offline: 'Se cortó la conexión antes de cargar el detector. Comprueba el cable o la WiFi y reinténtalo.',
 };
 
 function useWakeLock(on: boolean) {
@@ -106,16 +108,16 @@ function NativeConnect() {
     <Frame>
       <section className="ph-card">
         <AllInOne />
-        <h1>Elige tu TV</h1>
-        <p>Abre KhameBox en la televisión, con el móvil en la misma red WiFi.</p>
+        <h1>Elige tu pantalla</h1>
+        <p>Abre KhameBox en la TV o en el PC, con el móvil en la misma red WiFi o conectado por cable al PC.</p>
         <div className="ph-list">
-          {list.wifi.map((d) => <button key={d.host + d.port} className="ph-main" onClick={() => wifi(d.host, d.port)}>{d.name}<small>WiFi</small></button>)}
-          {!list.wifi.length && <p className="ph-wait">Buscando televisiones…</p>}
+          {list.wifi.map((d) => <button key={d.host + d.port} className="ph-main" onClick={() => wifi(d.host, d.port)}>{d.name}<small>{d.host === '127.0.0.1' ? 'Cable USB' : 'WiFi'}</small></button>)}
+          {!list.wifi.length && <p className="ph-wait">Buscando pantallas…</p>}
         </div>
         {!showBt && <button className="ph-plain" onClick={() => { native!.enableBluetooth(); setShowBt(true); }}>No tengo WiFi: usar Bluetooth</button>}
         {showBt && (
           <div className="ph-list">
-            <p>Empareja antes el móvil y la TV en los ajustes de Bluetooth. Después elígela aquí:</p>
+            <p>Empareja antes el móvil con la TV o el PC en los ajustes de Bluetooth. Después elígela aquí:</p>
             {list.bluetooth.map((d) => <button key={d.address} className="ph-main" onClick={() => { native!.connectBluetooth(d.address); setOn(true); }}>{d.name}<small>Bluetooth</small></button>)}
             {!list.bluetooth.length && <p className="ph-wait">No hay dispositivos emparejados.</p>}
           </div>
@@ -137,17 +139,27 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
 
   useEffect(() => {
     let rtt = 0;
+    let unanswered = 0;
+    let online = false;
+    // Se descarga mientras hay conexión, sin esperar a que se pulse el botón.
+    if (!params.has('sim')) loadDetector('GPU').catch(() => {});
     const l = new Link({
       hello: () => ({ role: 'phone', room }),
       onStatus: (s) => {
         setLink(s);
+        unanswered = 0;
         if (s !== 'open') setPeer(false);
       },
       onMessage: (m: WireMessage) => {
+        unanswered = 0;
         if (m.t === 'joined') {
+          online = m.peer;
           setPeer(m.peer);
           tracker.announce();
-        } else if (m.t === 'peer') setPeer(m.on);
+        } else if (m.t === 'peer') {
+          online = m.on;
+          setPeer(m.on);
+        }
         else if (m.t === 'pong') {
           rtt = performance.now() - m.at;
           setLatency(Math.round(rtt / 2));
@@ -156,7 +168,10 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
       },
     });
     tracker.link = l;
-    const ping = window.setInterval(() => l.send({ t: 'ping', at: performance.now(), rtt }), 1000);
+    const ping = window.setInterval(() => {
+      if (online && ++unanswered > 4) return l.reconnect();
+      l.send({ t: 'ping', at: performance.now(), rtt });
+    }, 1000);
     if (params.has('sim')) {
       const anim = new BodyAnimator();
       Object.assign(window, { __sim: anim, __tracker: tracker });
@@ -189,6 +204,8 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
       </Frame>
     );
   }
+  // El navegador no repite una importación fallida: hay que recargar la página. La app lleva los archivos dentro.
+  const retry = () => (native ? void tracker.start() : location.assign(`/movil?sala=${room}`));
   const help = CAMERA_HELP[camera];
   return (
     <Frame status={status}>
@@ -206,7 +223,9 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
           <div className="ph-start">
             <h1>{camera === 'starting' ? 'Preparando la cámara…' : 'Apoya el móvil bajo la TV'}</h1>
             <p>{help ?? 'Vale en vertical o en horizontal. La imagen se analiza aquí mismo y nunca sale del móvil: a la TV solo llegan los movimientos.'}</p>
-            {camera !== 'starting' && <button className="ph-main" onClick={() => tracker.start()}>Activar cámara</button>}
+            {camera === 'offline'
+              ? <button className="ph-main" disabled={link !== 'open'} onClick={retry}>{link === 'open' ? 'Reintentar' : 'Esperando conexión…'}</button>
+              : camera !== 'starting' && <button className="ph-main" onClick={() => tracker.start()}>Activar cámara</button>}
           </div>
         )}
       </section>

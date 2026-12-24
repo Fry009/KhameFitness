@@ -24,8 +24,11 @@ function sameOrigin(req) {
   }
 }
 
-/** Crea el relé y lo engancha a uno o varios servidores HTTP(S). */
-export function createRelay(servers, { exclusive = true } = {}) {
+/**
+ * Crea el relé y lo engancha a uno o varios servidores HTTP(S).
+ * `local`: la app del móvil entra sin código en la última pantalla abierta. Solo para la red de casa.
+ */
+export function createRelay(servers, { exclusive = true, local = false } = {}) {
   /** @type {Map<string, {key: string, tv: any, phone: any, timer?: NodeJS.Timeout}>} */
   const rooms = new Map();
   const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_PAYLOAD });
@@ -54,6 +57,7 @@ export function createRelay(servers, { exclusive = true } = {}) {
     clearTimeout(room.timer);
     if (room.tv && room.tv !== ws) room.tv.close(4001, 'replaced');
     room.tv = ws;
+    rooms.delete(code); // la última pantalla abierta queda al final
     rooms.set(code, room);
     ws.room = code;
     ws.role = 'tv';
@@ -62,7 +66,11 @@ export function createRelay(servers, { exclusive = true } = {}) {
   }
 
   function joinPhone(ws, msg) {
-    const code = String(msg.room ?? '').toUpperCase();
+    let code = String(msg.room ?? '').toUpperCase();
+    if (local && code === 'LOCAL') {
+      const open = [...rooms].reverse();
+      code = (open.find(([, r]) => r.tv) ?? open[0])?.[0] ?? code;
+    }
     const room = rooms.get(code);
     if (!room) return send(ws, { t: 'error', code: 'no-room' });
     if (room.phone && room.phone !== ws) room.phone.close(4001, 'replaced');

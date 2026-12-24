@@ -8,8 +8,11 @@ import { neutralBody, type Move, type PoseFrame } from '../pose/types';
 import { Store } from '../engine/store';
 import { Detector, openCamera, toFrame } from './detector';
 
+/** El detector no se pudo descargar: es un fallo de conexión, no de la cámara. */
+class OfflineError extends Error {}
+
 export interface TrackerState {
-  camera: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'insecure' | 'failed';
+  camera: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'insecure' | 'failed' | 'offline';
   facing: 'user' | 'environment';
   cal: CalMessage;
   lastMove: Move | null;
@@ -76,10 +79,18 @@ export class Tracker {
     this.state.set({ camera: 'starting', facing });
     this.setCal({ status: 'loading', done: false });
     try {
-      const [stream, detector] = await Promise.all([openCamera(facing), Detector.create()]);
+      const opening = openCamera(facing).then((s) => {
+        // Se guarda en cuanto se abre: si el detector falla, stop() también tiene que soltar la cámara.
+        if (run === this.run) this.stream = s;
+        else s.getTracks().forEach((t) => t.stop());
+        return s;
+      });
+      const [stream, detector] = await Promise.all([
+        opening,
+        Detector.create().catch((cause) => { throw new OfflineError('detector', { cause }); }),
+      ]);
       const video = this.video();
       if (run !== this.run || !video) return stream.getTracks().forEach((t) => t.stop());
-      this.stream = stream;
       stream.getVideoTracks()[0].onended = () => run === this.run && this.state.set({ camera: 'failed' });
       video.srcObject = stream;
       await video.play();
@@ -117,9 +128,9 @@ export class Tracker {
     } catch (e) {
       if (run !== this.run) return;
       const name = (e as Error).name;
-      const camera = (e as Error).message === 'insecure' ? 'insecure'
+      const camera = e instanceof OfflineError ? 'offline' : (e as Error).message === 'insecure' ? 'insecure'
         : name === 'NotAllowedError' ? 'denied' : name === 'NotFoundError' || name === 'OverconstrainedError' ? 'missing' : 'failed';
-      console.error(e);
+      console.error(e, (e as Error).cause ?? '');
       this.stop();
       this.state.set({ camera });
       this.setCal({ status: 'no-camera' });

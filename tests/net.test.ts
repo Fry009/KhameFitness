@@ -72,6 +72,21 @@ it('empareja TV y móvil, reenvía y permite reconectar', async () => {
   expect((await thief.next()).room).not.toBe(room);
 });
 
+it('la app entra sin código en la última pantalla, solo si el servidor es local', async () => {
+  const tv = new Peer({ role: 'tv', key: 'k1' });
+  await tv.next();
+  const blocked = new Peer({ role: 'phone', room: 'LOCAL' });
+  expect(await blocked.next()).toEqual({ t: 'error', code: 'no-room' });
+  relay.close();
+  relay = createRelay([server.removeAllListeners('upgrade')], { local: true });
+  const old = new Peer({ role: 'tv', key: 'a' });
+  await old.next();
+  const last = new Peer({ role: 'tv', key: 'b' });
+  const { room } = await last.next();
+  const phone = new Peer({ role: 'phone', room: 'LOCAL' });
+  expect(await phone.next()).toEqual({ t: 'joined', room, peer: true });
+});
+
 it('rechaza salas inexistentes y webs ajenas', async () => {
   const p = new Peer({ role: 'phone', room: 'ZZZZZ' });
   expect(await p.next()).toEqual({ t: 'error', code: 'no-room' });

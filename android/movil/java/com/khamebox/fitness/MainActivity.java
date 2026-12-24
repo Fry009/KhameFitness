@@ -13,6 +13,8 @@ import android.net.nsd.NsdManager;
 import android.net.nsd.NsdServiceInfo;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.WebView;
@@ -28,6 +30,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** App móvil y de tablet: cámara, detección del cuerpo y túnel hacia la TV por WiFi o Bluetooth. */
 public final class MainActivity extends GameActivity {
+    private static final String CABLE = "cable-usb";
     private static final int ASK_CAMERA = 1;
     private static final int ASK_BLUETOOTH = 2;
 
@@ -42,6 +45,9 @@ public final class MainActivity extends GameActivity {
     private NsdManager.DiscoveryListener discovery;
     private final ArrayDeque<NsdServiceInfo> pending = new ArrayDeque<>();
     private boolean resolving;
+    private int resolveTurn;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private volatile boolean visible;
     private PermissionRequest cameraRequest;
 
     @Override protected void onCreate(Bundle saved) {
@@ -189,8 +195,31 @@ public final class MainActivity extends GameActivity {
         cameraRequest = null;
     }
 
+    /** Con el cable, el PC redirige su puerto a este mismo aparato: si responde el juego, se ofrece en la lista. */
+    private void probeCable() {
+        while (visible) {
+            boolean up = false;
+            try (Socket s = new Socket()) {
+                s.connect(new InetSocketAddress("127.0.0.1", Radio.PC_PORT), 500);
+                s.setSoTimeout(1500);
+                s.getOutputStream().write("GET /api/info HTTP/1.0\r\nHost: localhost\r\n\r\n".getBytes("US-ASCII"));
+                byte[] buf = new byte[1024];
+                StringBuilder answer = new StringBuilder();
+                for (int n; answer.length() < 4096 && (n = s.getInputStream().read(buf)) > 0; ) answer.append(new String(buf, 0, n, "US-ASCII"));
+                up = answer.indexOf("phoneUrls") >= 0;
+            } catch (IOException ignored) { }
+            if (up) found.put(CABLE, "{\"name\":\"PC\",\"host\":\"127.0.0.1\",\"port\":" + Radio.PC_PORT + "}");
+            else found.remove(CABLE);
+            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+        }
+    }
+
     @Override protected void onResume() {
         super.onResume();
+        if (!visible) {
+            visible = true;
+            new Thread(this::probeCable, "cable").start();
+        }
         nsd = (NsdManager) getSystemService(Context.NSD_SERVICE);
         if (nsd == null || discovery != null) return;
         discovery = new NsdManager.DiscoveryListener() {
@@ -206,10 +235,17 @@ public final class MainActivity extends GameActivity {
         nsd.discoverServices(Radio.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery);
     }
 
+    private void finishResolve(int turn) {
+        if (!resolving || turn != resolveTurn) return;
+        resolving = false;
+        resolveNext();
+    }
+
     /** Android solo resuelve un servicio a la vez: se hace en cola. */
     private void resolveNext() {
         if (resolving || pending.isEmpty()) return;
         resolving = true;
+        final int turn = ++resolveTurn;
         nsd.resolveService(pending.poll(), new NsdManager.ResolveListener() {
             @Override public void onResolveFailed(NsdServiceInfo s, int e) { next(); }
             @Override public void onServiceResolved(NsdServiceInfo s) {
@@ -219,11 +255,14 @@ public final class MainActivity extends GameActivity {
                 }
                 next();
             }
-            private void next() { runOnUiThread(() -> { resolving = false; resolveNext(); }); }
+            private void next() { runOnUiThread(() -> finishResolve(turn)); }
         });
+        // Si el aparato se va a mitad, algunos Android no avisan nunca: sin este límite la cola se atasca.
+        main.postDelayed(() -> finishResolve(turn), 6000);
     }
 
     @Override protected void onPause() {
+        visible = false;
         if (nsd != null && discovery != null) nsd.stopServiceDiscovery(discovery);
         discovery = null;
         super.onPause();

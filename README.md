@@ -9,6 +9,7 @@ Videojuego 3D de boxeo, ritmo, gimnasio y aventura que se controla moviéndose d
 | | Captura | Pantalla | Conexión |
 |---|---|---|---|
 | **TV + móvil** | App móvil | App Android TV | WiFi, o Bluetooth si no hay red |
+| **PC + móvil** | App móvil o navegador | Navegador del PC | Cable USB, WiFi o Bluetooth |
 | **Tablet todo en uno** | Cámara selfie | La propia tablet | Ninguna |
 
 ### TV + móvil
@@ -18,6 +19,16 @@ Videojuego 3D de boxeo, ritmo, gimnasio y aventura que se controla moviéndose d
 3. Apoya el móvil bajo la TV, en vertical u horizontal, y sigue el tutorial: encuadre, calibración y prueba de movimientos.
 
 Sin WiFi: empareja ambos aparatos en los ajustes de Bluetooth y elige la TV en la app.
+
+### PC + móvil
+
+`npm run play` en el PC y abre `http://localhost:8080`. En el móvil, la app KhameBox Móvil lista el PC sola:
+
+- **Cable USB**: con la depuración USB activada y `adb` instalado. El túnel se rehace solo si se suelta el cable. Es lo más rápido.
+- **WiFi**: los dos en la misma red. El PC se anuncia como una TV más.
+- **Bluetooth** (Windows): empareja el móvil con el PC en los ajustes y elígelo en la app.
+
+Sin la app también vale el navegador del móvil: `http://localhost:8080/movil` con cable, o el QR con WiFi.
 
 ### Tablet
 
