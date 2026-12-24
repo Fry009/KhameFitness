@@ -82,6 +82,8 @@ function sendFile(res, file, cache) {
     'Content-Type': MIME[path.extname(file)] ?? 'application/octet-stream',
     'Content-Length': statSync(file).size,
     'Cache-Control': cache,
+    // Solo se habla con este servidor: MediaPipe intentaría mandar estadísticas de uso a Google.
+    'Content-Security-Policy': "connect-src 'self' ws: wss: blob: data:",
     'X-Content-Type-Options': 'nosniff',
   });
   createReadStream(file).pipe(res);

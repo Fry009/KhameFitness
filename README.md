@@ -95,6 +95,16 @@ Hace falta JDK 17+, Python 3 y el SDK de Android (`ANDROID_HOME`, con `build-too
 
 La primera vez se crea `android/khamebox.keystore`, que no se sube al repositorio. **Guárdalo**: sin él no podrás publicar actualizaciones de las apps instaladas.
 
+### Google Play
+
+La app del móvil se publica como `com.khamesoul.khamefitness`. Para el paquete de la tienda:
+
+```bash
+BUNDLETOOL=ruta/bundletool-all.jar npm run aab   # -> apk/KhameFitness.aab
+```
+
+Sube antes la versión de `package.json`: Play no admite repetirla. La clave de subida está fuera del repositorio (`Documentos/claves/khamefitness-*`). Textos, imágenes y respuestas de la ficha, en [store/ficha.md](store/ficha.md); la web y la privacidad, en `site/`.
+
 ## Desarrollar en el navegador
 
 ```bash
@@ -153,4 +163,4 @@ Trabaja en su propia escena (`KhameFitness`) y no toca las demás. Al cambiar un
 
 ## Privacidad y salud
 
-Se transmiten coordenadas, nunca imágenes, y el progreso se guarda en el aparato que muestra el juego. Las calorías son una estimación (MET × peso × tiempo), no una medida médica.
+Se transmiten coordenadas, nunca imágenes. El servidor bloquea las estadísticas de uso que MediaPipe enviaría a Google, y el progreso se guarda en el aparato que muestra el juego. Las calorías son una estimación (MET × peso × tiempo), no una medida médica.

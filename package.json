@@ -1,6 +1,6 @@
 {
   "name": "khamebox-fitness",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,8 @@
     "play": "npm run build && npm start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "apk": "bash scripts/build-apk.sh"
+    "apk": "bash scripts/build-apk.sh",
+    "aab": "AAB=1 bash scripts/build-apk.sh"
   },
   "dependencies": {
     "@fontsource-variable/archivo": "^5.3.1",

@@ -1,6 +1,8 @@
 package com.khamebox.fitness;
 
 import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowManager;
@@ -13,6 +15,7 @@ import android.webkit.WebViewClient;
 
 /** Base común de las dos apps: un WebView a pantalla completa que carga el juego desde el propio aparato. */
 public abstract class GameActivity extends Activity {
+    private static final String SITE = "khamefitness.khamesoul.workers.dev";
     protected WebView web;
 
     protected void openGame(int port, String path) {
@@ -28,7 +31,12 @@ public abstract class GameActivity extends Activity {
         final String origin = "http://127.0.0.1:" + port;
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                return !r.getUrl().toString().startsWith(origin + "/"); // nada de salir a internet
+                if (r.getUrl().toString().startsWith(origin + "/")) return false;
+                // Nada de salir a internet, salvo nuestra web, que se abre en el navegador.
+                if ("https".equals(r.getUrl().getScheme()) && SITE.equals(r.getUrl().getHost())) {
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (ActivityNotFoundException ignored) { }
+                }
+                return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {

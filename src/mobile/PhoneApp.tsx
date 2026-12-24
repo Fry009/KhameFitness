@@ -148,6 +148,7 @@ function NativeConnect() {
             {!list.bluetooth.length && <p className="ph-wait">No hay dispositivos emparejados.</p>}
           </div>
         )}
+        <a className="ph-plain" href="https://khamefitness.khamesoul.workers.dev/privacidad">Privacidad y licencias</a>
       </section>
     </Frame>
   );

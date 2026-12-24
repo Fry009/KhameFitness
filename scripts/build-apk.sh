@@ -5,6 +5,9 @@
 #   ANDROID_JAR  platforms/android-34/android.jar
 #   D8_JAR       r8.jar (o `d8` en el PATH)
 #   aapt2, zipalign y apksigner en el PATH
+#
+# AAB=1 compila además apk/KhameFitness.aab para Google Play. Necesita BUNDLETOOL (bundletool-all.jar) y la
+# clave de subida, descrita en KB_UPLOAD (por defecto ~/Documents/claves/khamefitness-keystore.properties).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -37,7 +40,7 @@ build() { # carpeta, nombre del APK
   aapt2 compile --dir android/main/res -o "$out/main.zip"
   aapt2 compile --dir "android/$app/res" -o "$out/app.zip"
   aapt2 link -o "$out/base.apk" -I "$ANDROID_JAR" --manifest "android/$app/AndroidManifest.xml" \
-    --min-sdk-version 26 --target-sdk-version 34 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+    --min-sdk-version 26 --target-sdk-version 36 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
     -A "$BUILD/assets" "$out/main.zip" "$out/app.zip"
   javac -nowarn -Xlint:-options -source 11 -target 11 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$out/classes" \
     $(find android/main/java "android/$app/java" -name '*.java')
@@ -50,6 +53,30 @@ build() { # carpeta, nombre del APK
   rm -f "apk/$2.apk.idsig"
   echo "apk/$2.apk ($(du -h "apk/$2.apk" | cut -f1))"
 }
+
+prop() { sed -n "s/^$1=//p" "$KB_UPLOAD" | tr -d '\r'; }
+bundle() { # el mismo contenido que el APK, en el formato de Google Play
+  : "${BUNDLETOOL:?Define BUNDLETOOL con la ruta de bundletool-all.jar}" "${KB_UPLOAD:=$HOME/Documents/claves/khamefitness-keystore.properties}"
+  local out=$BUILD/movil mod=$BUILD/movil/base
+  aapt2 link --proto-format -o "$out/proto.apk" -I "$ANDROID_JAR" --manifest android/movil/AndroidManifest.xml \
+    --min-sdk-version 26 --target-sdk-version 36 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+    -A "$BUILD/assets" "$out/main.zip" "$out/app.zip"
+  mkdir -p "$mod"
+  python3 - "$out/proto.apk" "$out/dex/classes.dex" "$out/base.zip" <<'PY'
+import sys, zipfile
+src, dex, dst = sys.argv[1:]
+with zipfile.ZipFile(src) as a, zipfile.ZipFile(dst, 'w', zipfile.ZIP_DEFLATED) as z:
+    for n in a.namelist():
+        z.writestr('manifest/' + n if n == 'AndroidManifest.xml' else n, a.read(n))
+    z.write(dex, 'dex/classes.dex')
+PY
+  rm -f apk/KhameFitness.aab
+  java -jar "$BUNDLETOOL" build-bundle --modules="$out/base.zip" --output=apk/KhameFitness.aab
+  KB_PASS=$(prop storePassword) jarsigner -keystore "$(prop storeFile)" -storepass:env KB_PASS -sigalg SHA256withRSA -digestalg SHA-256 \
+    apk/KhameFitness.aab "$(prop keyAlias)" >/dev/null
+  echo "apk/KhameFitness.aab ($(du -h apk/KhameFitness.aab | cut -f1))"
+}
 build tv KhameBox-TV
 build movil KhameBox-Movil
+[ -z "${AAB:-}" ] || bundle
 rm -rf "$BUILD"

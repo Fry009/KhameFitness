@@ -175,6 +175,8 @@ public final class LocalServer implements Closeable {
     private static void respond(Conn c, int status, String type, byte[] body, boolean cache) throws IOException {
         String head = "HTTP/1.1 " + status + (status == 200 ? " OK" : " Error") + "\r\nContent-Type: " + type
             + "\r\nContent-Length: " + body.length + "\r\nCache-Control: " + (cache ? "max-age=31536000, immutable" : "no-cache")
+            // Solo se habla con este servidor: MediaPipe intentaría mandar estadísticas de uso a Google.
+            + "\r\nContent-Security-Policy: connect-src 'self' ws: wss: blob: data:"
             + "\r\nX-Content-Type-Options: nosniff\r\n\r\n";
         c.out.write(head.getBytes(StandardCharsets.ISO_8859_1));
         c.out.write(body);

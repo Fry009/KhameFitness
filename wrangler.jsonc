@@ -1,0 +1,6 @@
+{
+  "name": "khamefitness",
+  "compatibility_date": "2026-12-01",
+  // Solo la web y la política de privacidad: el juego no usa servidor.
+  "assets": { "directory": "site" }
+}
