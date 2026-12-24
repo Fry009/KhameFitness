@@ -1,2 +1,77 @@
-# KhameFitness
-Fitness
+# KhameBox Fitness
+
+**Tu cuerpo es el mando. Tu salón es el gimnasio.**
+
+Videojuego 3D de boxeo, ritmo, gimnasio y aventura que se controla moviéndose delante de una cámara. Sin mandos, sin gafas y sin que ninguna imagen salga del aparato que graba.
+
+## Formas de jugar
+
+| | Captura | Pantalla | Conexión |
+|---|---|---|---|
+| **TV + móvil** | App móvil | App Android TV | WiFi, o Bluetooth si no hay red |
+| **Tablet todo en uno** | Cámara selfie | La propia tablet | Ninguna |
+
+### TV + móvil
+
+1. Instala `KhameBox-TV.apk` en la TV y `KhameBox-Movil.apk` en el móvil.
+2. Abre las dos, en la misma WiFi. El móvil encuentra la TV solo; si no, escanea el QR de la pantalla.
+3. Apoya el móvil bajo la TV, en vertical u horizontal, y sigue el tutorial: encuadre, calibración y prueba de movimientos.
+
+Sin WiFi: empareja ambos aparatos en los ajustes de Bluetooth y elige la TV en la app.
+
+### Tablet
+
+Instala `KhameBox-Movil.apk` y pulsa **Jugar en esta tablet**.
+
+## Compilar las apps
+
+```bash
+npm install
+npm run apk      # -> apk/KhameBox-TV.apk y apk/KhameBox-Movil.apk
+```
+
+Hace falta JDK 17+, Python 3 y el SDK de Android (`ANDROID_HOME`, con `build-tools` y una plataforma). Más opciones en `scripts/build-apk.sh`.
+
+La primera vez se crea `android/khamebox.keystore`, que no se sube al repositorio. **Guárdalo**: sin él no podrás publicar actualizaciones de las apps instaladas.
+
+## Desarrollar en el navegador
+
+```bash
+npm run dev      # recarga en caliente
+npm run play     # compila y sirve la versión final
+npm test
+```
+
+El servidor muestra dos direcciones: la de la pantalla (HTTP) y la del móvil (HTTPS, porque los navegadores solo dan la cámara en conexión segura; avisará del certificado casero). Variables: `PORT`, `HTTPS_PORT`, `KB_HOST` (IP, si no se detecta), `KB_CERT` y `KB_KEY` (certificado propio), `PUBLIC_URL`.
+
+Sin cámara:
+
+- **Probar con teclado**, en la pantalla de conexión. *Ver teclas* muestra los controles.
+- `/movil?sala=CODIGO&sim=1` simula un jugador que pasa por la calibración y el reconocedor reales. Se maneja desde la consola: `__sim.punch('L', 'hook')`, `__sim.target.crouch = 1`.
+
+## Arquitectura
+
+```
+cámara → MediaPipe → calibración → reconocedor →  red  → InputBus → modo de juego → escena 3D
+└──────────── móvil (src/mobile, src/pose) ────┘        └──────── TV (src/tv, src/modes) ───┘
+```
+
+| Carpeta | Contenido |
+|---|---|
+| `src/pose` | Suavizado, nivelado de cámara, calibración y reconocimiento. Sin dependencias: se prueba sin cámara |
+| `src/mobile` | Interfaz móvil, cámara y MediaPipe |
+| `src/net` | Protocolo (poses binarias de 282 bytes + eventos) y reconexión |
+| `src/engine` | Entrada única, teclado, física ligera y piezas 3D comunes |
+| `src/characters` | Personaje GLB y su animación a partir de 33 puntos |
+| `src/modes/*` | Cada modo separa las reglas (`match`, `run`, `session`: sin dibujo) de su escena |
+| `src/fitness` | Calorías, objetivos, logros y guardado en IndexedDB |
+| `src/audio` | Música y efectos sintetizados: no hay archivos ni licencias |
+| `src/tv` | Menús, tutorial, marcadores y navegación por mando o gestos |
+| `server` | Servidor de desarrollo (Node) |
+| `android` | Apps nativas (Java, sin librerías): servidor local, descubrimiento, WiFi y Bluetooth |
+
+Todos los personajes, también rivales y entrenador, se mueven con poses de 33 puntos (`src/pose/synth.ts`), igual que el jugador. Ese mismo cuerpo simulado sirve para probar el reconocedor. `npm run models` regenera el GLB.
+
+## Privacidad y salud
+
+Se transmiten coordenadas, nunca imágenes, y el progreso se guarda en el aparato que muestra el juego. Las calorías son una estimación (MET × peso × tiempo), no una medida médica.

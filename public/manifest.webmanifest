@@ -1,0 +1,11 @@
+{
+  "name": "KhameBox Fitness",
+  "short_name": "KhameBox",
+  "description": "Tu cuerpo es el mando. Tu salón es el gimnasio.",
+  "lang": "es",
+  "start_url": "/",
+  "display": "fullscreen",
+  "background_color": "#14182b",
+  "theme_color": "#14182b",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

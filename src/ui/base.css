@@ -1,0 +1,14 @@
+:root {
+  --ink: #14182b; --ink-2: #1f2540; --line: #39416a; --canvas: #f4ebdd; --dim: #b9b7c6;
+  --red: #e5383b; --blue: #1f5fd6; --gold: #ffc531; --mint: #3ecf9b;
+  font-family: 'Archivo Variable', system-ui, sans-serif;
+  color: var(--canvas); background: var(--ink);
+}
+*, *::before, *::after { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { overflow: hidden; -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+h1, h2, h3, p, ul, dl, dd { margin: 0; padding: 0; }
+ul { list-style: none; }
+.boot { height: 100%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-stretch: 125%; font-size: 2rem; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; } }

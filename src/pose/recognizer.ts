@@ -1,0 +1,321 @@
+import type { Calibration } from './calibration';
+import { level, measure } from './calibration';
+import { LandmarkFilter } from './smoothing';
+import {
+  LM, clamp, lerp, neutralBody,
+  type BodyState, type FormHint, type Hand, type Move, type PoseFrame, type PunchType,
+} from './types';
+
+type V3 = [number, number, number];
+interface ArmSample { t: number; rel: V3; v: V3; speed: number; reach: number }
+
+const MIN_VIS = 0.5;
+/** Ningún golpe humano pasa de ~14 m/s: por encima es un salto del detector. */
+const MAX_SPEED = 14;
+const PUNCH_WINDOW_MS = 260;
+const REFRACTORY_MS = 170;
+
+class Arm {
+  history: ArmSample[] = [];
+  strike: ArmSample[] | null = null;
+  peak = 0;
+  cooldownUntil = 0;
+  armed = true;
+  constructor(readonly hand: Hand) {}
+  clear() {
+    this.history = [];
+    this.strike = null;
+    this.armed = true;
+  }
+}
+
+export interface RecognizerConfig {
+  stance: 'orthodox' | 'southpaw';
+  /** 0.6 (exigente) .. 1.6 (muy sensible) */
+  sensitivity: number;
+}
+
+/**
+ * Convierte poses en movimientos. No sabe nada de cámara, red ni juego:
+ * entra un PoseFrame, sale un BodyState y una lista de Move.
+ */
+export class Recognizer {
+  body: BodyState = neutralBody();
+  world: Float32Array = new Float32Array(33 * 4);
+  config: RecognizerConfig = { stance: 'orthodox', sensitivity: 1 };
+
+  private worldFilter = new LandmarkFilter(1.5, 3, MIN_VIS);
+  private imageFilter = new LandmarkFilter(2, 12, 0.3);
+  private arms = [new Arm('L'), new Arm('R')];
+  private out: Move[] = [];
+  private lastT = 0;
+  private dodgeDir: -1 | 0 | 1 = 0;
+  private squat: { start: number; depth: number; hip: number; bend: number } | null = null;
+  private kneeUp: Record<Hand, boolean> = { L: false, R: false };
+  private lastStep: Hand | null = null;
+  private stepTimes: number[] = [];
+  private armsWereUp = false;
+  private hintAt: Partial<Record<FormHint, number>> = {};
+
+  constructor(public cal: Calibration) {}
+
+  reset(cal = this.cal) {
+    this.cal = cal;
+    this.body = neutralBody();
+    this.worldFilter.reset();
+    this.imageFilter.reset();
+    this.arms.forEach((a) => a.clear());
+    this.squat = null;
+    this.dodgeDir = 0;
+    this.stepTimes = [];
+  }
+
+  update(raw: PoseFrame): Move[] {
+    this.out = [];
+    const dt = (raw.t - this.lastT) / 1000;
+    if (dt <= 0) return this.out;
+    if (dt > 0.3) this.arms.forEach((a) => a.clear());
+    this.lastT = raw.t;
+    const flat = level(raw, this.cal.roll, this.cal.pitch);
+    const f: PoseFrame = {
+      ...raw,
+      world: this.worldFilter.apply(flat.world, raw.t),
+      image: this.imageFilter.apply(flat.image, raw.t),
+    };
+    this.world = f.world;
+    const core = [LM.shoulderL, LM.shoulderR, LM.hipL, LM.hipR];
+    if (core.some((i) => raw.world[i * 4 + 3] < MIN_VIS)) return this.out;
+
+    this.updateBody(f, Math.min(dt, 0.1));
+    if (this.cal.legs) this.updateLegs(f);
+    this.updateHands(f);
+    for (const arm of this.arms) this.updateArm(arm, f);
+    return this.out;
+  }
+
+  private p(f: PoseFrame, i: number): V3 {
+    return [f.world[i * 4], f.world[i * 4 + 1], f.world[i * 4 + 2]];
+  }
+
+  private hint(h: FormHint, t: number) {
+    if (t - (this.hintAt[h] ?? -1e9) < 5000) return;
+    this.hintAt[h] = t;
+    this.out.push({ k: 'form', hint: h });
+  }
+
+  private updateBody(f: PoseFrame, dt: number) {
+    const { cal, body } = this;
+    const m = measure(f);
+    const k = 1 - Math.exp(-dt / 0.045);
+    const xTarget = clamp(((cal.centerX - m.centerX) * cal.metersPerUnit) / 0.45, -2, 2);
+    const drop = (m.shoulderY - cal.shoulderY) * cal.metersPerUnit;
+    const hipDrop = (m.hipY - cal.hipY) * cal.metersPerUnit;
+    body.x = lerp(body.x, xTarget, k);
+    body.lean = lerp(body.lean, clamp(-(m.leanBase - cal.leanBase) / cal.torso, -1, 1), k);
+    body.crouch = lerp(body.crouch, clamp(drop / 0.34, 0, 1.3), k);
+
+    const sl = this.p(f, LM.shoulderL);
+    const sr = this.p(f, LM.shoulderR);
+    body.twist = lerp(body.twist, clamp(Math.atan2(sl[2] - sr[2], Math.max(0.05, sl[0] - sr[0])), -1.2, 1.2), k);
+
+    // El jugador deriva poco a poco por el salón: recentra solo cuando está en reposo.
+    if (Math.abs(body.x) < 0.35 && body.crouch < 0.15 && Math.abs(body.lean) < 0.12) {
+      const a = dt / 9;
+      cal.centerX = lerp(cal.centerX, m.centerX, a);
+      cal.shoulderY = lerp(cal.shoulderY, m.shoulderY, a);
+      cal.hipY = lerp(cal.hipY, m.hipY, a);
+    }
+
+    const d = body.x * 0.6 + body.lean * 1.3;
+    if (this.dodgeDir === 0 && Math.abs(d) > 0.42) {
+      this.dodgeDir = d > 0 ? 1 : -1;
+      this.out.push({ k: 'dodge', dir: this.dodgeDir });
+    } else if (this.dodgeDir !== 0 && d * this.dodgeDir < 0.2) {
+      this.dodgeDir = 0;
+    }
+
+    const shoulders = (sl[2] + sr[2]) / 2;
+    const bend = Math.abs(shoulders) / cal.torso;
+    if (!this.squat && body.crouch > 0.55) this.squat = { start: f.t, depth: 0, hip: 0, bend: 0 };
+    if (this.squat) {
+      const s = this.squat;
+      s.depth = Math.max(s.depth, body.crouch);
+      s.hip = Math.max(s.hip, hipDrop);
+      s.bend = Math.max(s.bend, bend);
+      if (body.crouch < 0.28) {
+        const long = f.t - s.start > 300;
+        // Bajar solo la espalda sirve para esquivar, pero no cuenta como sentadilla.
+        if (long && cal.legs && s.hip < 0.15) this.hint(s.bend > 0.55 ? 'squat-bend' : 'squat-shallow', f.t);
+        else if (long) this.out.push({ k: 'squat', depth: clamp(s.depth) });
+        this.squat = null;
+      }
+    }
+  }
+
+  private updateLegs(f: PoseFrame) {
+    const { cal, body } = this;
+    const seen = [LM.kneeL, LM.kneeR].every((i) => f.world[i * 4 + 3] > MIN_VIS);
+    if (seen) {
+      const lift = (hip: number, knee: number) => clamp(1 - (this.p(f, knee)[1] - this.p(f, hip)[1]) / cal.thigh, 0, 2);
+      const l = lift(LM.hipL, LM.kneeL);
+      const r = lift(LM.hipR, LM.kneeR);
+      const lead: Hand | null = l - r > 0.12 ? 'L' : r - l > 0.12 ? 'R' : null;
+      if (lead && lead !== this.lastStep) {
+        this.lastStep = lead;
+        this.stepTimes.push(f.t);
+        if (this.stepTimes.length > 5) this.stepTimes.shift();
+        this.out.push({ k: 'step', side: lead });
+      }
+      for (const [side, own, other] of [['L', l, r], ['R', r, l]] as [Hand, number, number][]) {
+        if (!this.kneeUp[side] && own > 0.6 && other < 0.4) {
+          this.kneeUp[side] = true;
+          this.out.push({ k: 'knee', side });
+        } else if (own < 0.35) this.kneeUp[side] = false;
+      }
+    }
+    const times = this.stepTimes;
+    const last = times[times.length - 1] ?? -1e9;
+    if (f.t - last > 850) {
+      this.stepTimes = [];
+      this.lastStep = null;
+      body.cadence = 0;
+    } else if (times.length >= 2) {
+      const mean = (last - times[0]) / (times.length - 1);
+      body.cadence = clamp(1000 / Math.max(mean, f.t - last), 0, 6);
+    }
+    const target = body.cadence < 0.9 ? 0 : clamp(0.25 + (body.cadence - 0.9) * 0.36, 0, 1);
+    body.run = lerp(body.run, target, 0.12);
+    if (body.run < 0.02) body.run = 0;
+  }
+
+  private elbowAngle(f: PoseFrame, hand: Hand) {
+    const o = hand === 'L' ? 0 : 1;
+    const s = this.p(f, LM.shoulderL + o);
+    const e = this.p(f, LM.elbowL + o);
+    const w = this.p(f, LM.wristL + o);
+    const a = [s[0] - e[0], s[1] - e[1], s[2] - e[2]];
+    const b = [w[0] - e[0], w[1] - e[1], w[2] - e[2]];
+    const c = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) / (Math.hypot(...a) * Math.hypot(...b) || 1);
+    return (Math.acos(clamp(c, -1, 1)) * 180) / Math.PI;
+  }
+
+  private updateHands(f: PoseFrame) {
+    const { body } = this;
+    const nose = this.p(f, LM.nose);
+    const wl = this.p(f, LM.wristL);
+    const wr = this.p(f, LM.wristR);
+    const sy = (f.world[LM.shoulderL * 4 + 1] + f.world[LM.shoulderR * 4 + 1]) / 2;
+    const seen = f.world[LM.wristL * 4 + 3] > MIN_VIS && f.world[LM.wristR * 4 + 3] > MIN_VIS;
+    if (!seen) {
+      body.guard = 'none';
+      body.armsUp = 0;
+      return;
+    }
+    const up = wl[1] < nose[1] - 0.12 && wr[1] < nose[1] - 0.12;
+    body.armsUp = up ? 1 : 0;
+    if (up && !this.armsWereUp) this.out.push({ k: 'armsUp' });
+    this.armsWereUp = up;
+
+    const bent = this.elbowAngle(f, 'L') < 115 && this.elbowAngle(f, 'R') < 115;
+    const near = (w: V3) => Math.abs(w[0] - nose[0]) < 0.3;
+    const high = (w: V3) => w[1] < sy + 0.06 && w[1] > nose[1] - 0.2;
+    const low = (w: V3) => w[1] >= sy + 0.06 && w[1] < -0.02;
+    if (bent && !up && high(wl) && high(wr) && near(wl) && near(wr)) body.guard = 'high';
+    else if (bent && low(wl) && low(wr) && near(wl) && near(wr)) body.guard = 'low';
+    else body.guard = 'none';
+  }
+
+  private updateArm(arm: Arm, f: PoseFrame) {
+    const o = arm.hand === 'L' ? 0 : 1;
+    const [si, ei, wi] = [LM.shoulderL + o, LM.elbowL + o, LM.wristL + o];
+    if (f.world[wi * 4 + 3] < MIN_VIS || f.world[ei * 4 + 3] < 0.4) {
+      arm.clear();
+      return;
+    }
+    const s = this.p(f, si);
+    const w = this.p(f, wi);
+    const rel: V3 = [w[0] - s[0], w[1] - s[1], w[2] - s[2]];
+    const prev = arm.history[arm.history.length - 1];
+    // Con cámaras a 60 fps se deriva sobre dos muestras para no amplificar ruido.
+    const ref = [...arm.history].reverse().find((h) => f.t - h.t >= 28) ?? prev;
+    const v: V3 = [0, 0, 0];
+    if (ref) {
+      const dt = (f.t - ref.t) / 1000;
+      for (let i = 0; i < 3; i++) v[i] = (rel[i] - ref.rel[i]) / dt;
+    }
+    const sample: ArmSample = {
+      t: f.t, rel, v, speed: Math.hypot(...v), reach: Math.hypot(...rel) / this.cal.armLength,
+    };
+    if (sample.speed > MAX_SPEED) {
+      arm.clear();
+      return;
+    }
+    arm.history.push(sample);
+    while (arm.history.length && f.t - arm.history[0].t > 400) arm.history.shift();
+
+    const running = this.body.run > 0.3;
+    const threshold = (running ? 2.1 : 1.6) / this.config.sensitivity;
+    if (!arm.armed && sample.speed < threshold * 0.6) arm.armed = true;
+
+    if (!arm.strike) {
+      if (sample.speed > threshold && f.t > arm.cooldownUntil && arm.armed) {
+        arm.strike = [sample];
+        arm.peak = sample.speed;
+      }
+      return;
+    }
+    arm.strike.push(sample);
+    arm.peak = Math.max(arm.peak, sample.speed);
+    const start = arm.strike[0].t;
+    const extended = sample.reach > 0.9 && arm.strike.length >= 3;
+    if (sample.speed > arm.peak * 0.55 && f.t - start < PUNCH_WINDOW_MS && !extended) return;
+
+    const strike = arm.strike;
+    arm.strike = null;
+    const kind = this.classify(arm, strike, f, running);
+    if (!kind) return; // amago, recogida o subida de guardia: el brazo sigue listo
+    arm.armed = false;
+    arm.cooldownUntil = f.t + REFRACTORY_MS;
+    const reach = Math.max(...strike.map((x) => x.reach));
+    this.out.push({
+      k: 'punch', hand: arm.hand, type: kind,
+      speed: arm.peak, reach: clamp(reach, 0, 1.2),
+      power: clamp(((arm.peak - 1.2) / 5) * 0.8 + clamp(reach) * 0.2, 0.1, 1),
+    });
+    if ((kind === 'jab' || kind === 'cross') && reach < 0.72) this.hint('short-punch', f.t);
+    const otherWrist = this.p(f, arm.hand === 'L' ? LM.wristR : LM.wristL);
+    if (!running && otherWrist[1] > -0.05) this.hint('guard-drop', f.t);
+  }
+
+  private classify(arm: Arm, strike: ArmSample[], f: PoseFrame, running: boolean): PunchType | null {
+    // Dirección media de la parte rápida del gesto.
+    const d: V3 = [0, 0, 0];
+    for (const s of strike) if (s.speed > arm.peak * 0.6) for (let i = 0; i < 3; i++) d[i] += s.v[i];
+    const n = Math.hypot(...d) || 1;
+    const across = (arm.hand === 'L' ? -d[0] : d[0]) / n;
+    const up = -d[1] / n;
+    const forward = -d[2] / n;
+
+    const before = arm.history.find((h) => h.t >= strike[0].t - 70) ?? strike[0];
+    const end = strike[strike.length - 1];
+    const travel = Math.hypot(...[0, 1, 2].map((i) => end.rel[i] - before.rel[i]));
+    const growth = end.reach - before.reach;
+    if (travel < 0.12) return null;
+    if (forward < -0.35 || up < -0.6 || across < -0.6) return null;
+
+    const other = this.arms[arm.hand === 'L' ? 1 : 0];
+    // Si suben las dos manos a la vez es guardia o brazos arriba, aunque una vaya algo retrasada.
+    const mateUp = Math.max(0, ...other.history.filter((h) => h.t >= strike[0].t - 80).map((h) => -h.v[1]));
+    if (up > 0.45 && mateUp > 0.4 * arm.peak * up) return null;
+
+    const elbow = this.elbowAngle(f, arm.hand);
+    if (up > 0.6 && up > forward && elbow < 145) {
+      return running && arm.peak < 3 / this.config.sensitivity ? null : 'uppercut';
+    }
+    if (across > 0.5 && across > forward * 0.8 && elbow < 155 && forward > -0.3) return 'hook';
+    if ((forward > 0.5 || growth > 0.18) && growth > 0.05) {
+      return (arm.hand === 'L') === (this.config.stance === 'orthodox') ? 'jab' : 'cross';
+    }
+    return null;
+  }
+}

@@ -1,0 +1,250 @@
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
+import { SONGS } from '../audio/songs';
+import { input } from '../engine/input';
+import { useStore, useTick } from '../engine/store';
+import { save } from '../fitness/db';
+import { totalPunches } from '../fitness/types';
+import { AdventureScene } from '../modes/adventure/AdventureScene';
+import { AdventureRun, gearOf } from '../modes/adventure/run';
+import { WORLDS } from '../modes/adventure/worlds';
+import { BoxingScene } from '../modes/boxing/BoxingScene';
+import { attackKind, attackSide, Match } from '../modes/boxing/match';
+import { CHAMPIONSHIPS, opponent } from '../modes/boxing/opponents';
+import { GymScene } from '../modes/gym/GymScene';
+import { buildRoutine, cooldownBlocks, EXERCISES, warmupBlocks } from '../modes/gym/routine';
+import { GymSession } from '../modes/gym/session';
+import { buildChart, LEVELS } from '../modes/rhythm/chart';
+import { RhythmScene } from '../modes/rhythm/RhythmScene';
+import { RhythmRun } from '../modes/rhythm/run';
+import { audio } from '../audio/audio';
+import { app, go, type PlaySpec } from './app';
+import { recalibrate } from './connection';
+import { Btn, useMenu } from './nav';
+import { pause, setPaused, usePaused, useSession, type Session } from './session';
+import { useScene } from './stage';
+
+type Of<M extends PlaySpec['mode']> = Extract<PlaySpec, { mode: M }>;
+const clock = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
+
+export function Play({ spec }: { spec: PlaySpec }) {
+  const paused = usePaused();
+  const phone = useStore(app, (s) => s.phone);
+  const tracking = useStore(app, (s) => s.tracking);
+  // Antes que los efectos de cada modo, para que estos puedan quedarse con el mando (OK en el gimnasio).
+  useLayoutEffect(() => input.onNav((a) => (a === 'back' || a === 'pause') && setPaused(true)), []);
+  useEffect(() => () => {
+    if (pause.get().on) audio.stop();
+    pause.set({ on: false });
+  }, []);
+  // Si el jugador sale del encuadre, el juego espera; vuelve solo cuando reaparece.
+  useEffect(() => {
+    if (input.source !== 'phone') return;
+    if (phone && tracking) {
+      if (pause.get().reason === 'lost') setPaused(false);
+      return;
+    }
+    const t = window.setTimeout(() => setPaused(true, 'lost'), 1500);
+    return () => clearTimeout(t);
+  }, [phone, tracking]);
+  useEffect(() => {
+    const hide = () => document.hidden && setPaused(true);
+    document.addEventListener('visibilitychange', hide);
+    return () => document.removeEventListener('visibilitychange', hide);
+  }, []);
+  return (
+    <main className={`hud ${spec.mode}`}>
+      {spec.mode === 'boxing' && <Boxing spec={spec} />}
+      {spec.mode === 'rhythm' && <Rhythm spec={spec} />}
+      {spec.mode === 'gym' && <Gym spec={spec} />}
+      {spec.mode === 'adventure' && <Adventure spec={spec} />}
+      {!paused && <button type="button" className="touch-pause" aria-label="Pausa" onClick={() => setPaused(true)} />}
+      {paused && <PauseMenu exit={() => go({ id: spec.mode })} />}
+    </main>
+  );
+}
+
+function PauseMenu({ exit }: { exit: () => void }) {
+  const lost = useStore(pause, (s) => s.reason === 'lost');
+  const phone = useStore(app, (s) => s.phone);
+  useMenu(() => setPaused(false), { gestures: false });
+  return (
+    <div className="modal" data-modal role="dialog" aria-label="Pausa">
+      <div className="sheet">
+        <h2>{lost ? (phone ? 'No te veo' : 'Se ha perdido el móvil') : 'Pausa'}</h2>
+        <p>{lost ? (phone ? 'Vuelve al centro del encuadre y seguimos.' : 'Comprueba que sigue encendido y en la misma red.') : 'Bebe agua y respira.'}</p>
+        <nav className="col">
+          <Btn first className="main" onClick={() => setPaused(false)}>Seguir</Btn>
+          {phone && <Btn onClick={recalibrate}>Volver a calibrar</Btn>}
+          <Btn onClick={exit}>Salir sin guardar</Btn>
+        </nav>
+      </div>
+    </div>
+  );
+}
+
+function Fit({ session }: { session: Session }) {
+  const { counters: c, seconds } = session.tracker;
+  return <div className="fit"><span>{clock(seconds)}</span><span>{Math.round(c.calories)} kcal</span><span>{totalPunches(c)} golpes</span></div>;
+}
+const Bar = ({ v, className = '' }: { v: number; className?: string }) => <i className={`bar ${className}`}><b style={{ transform: `scaleX(${Math.max(0, Math.min(1, v))})` }} /></i>;
+
+const DEFENSE = { jab: 'Guardia alta', hook: 'Agáchate', upper: 'A un lado', body: 'Guardia baja' };
+
+function Boxing({ spec }: { spec: Of<'boxing'> }) {
+  const { profile } = save.get();
+  const s = profile.settings;
+  const [match] = useState(() => new Match(opponent(spec.foe), {
+    rounds: spec.rounds, roundSeconds: s.roundSeconds, restSeconds: s.restSeconds,
+    difficulty: spec.difficulty * { suave: 0.88, media: 1, alta: 1.1 }[s.intensity],
+  }));
+  const session = useSession('boxing', spec);
+  const over = () => {
+    const won = match.winner === 'player';
+    const cup = CHAMPIONSHIPS.find((c) => c.id === spec.championship);
+    let belt = false;
+    session.finish({
+      title: `Contra ${match.foeDef.name}`, won, score: match.score,
+      headline: won ? `¡Victoria por ${match.outcome}!` : match.winner === 'draw' ? 'Combate nulo' : `Derrota por ${match.outcome}`,
+      lines: [['Mejor combo', String(match.bestCombo)], ['Caídas del rival', String(match.knockdowns.foe)]],
+      progress: (p) => {
+        if (!won || !cup) return {};
+        const beaten = [...new Set([...p.beaten, spec.foe])];
+        belt = cup.foes.every((f) => beaten.includes(f)) && !p.belts.includes(cup.id);
+        return { beaten, belts: belt ? [...p.belts, cup.id] : p.belts };
+      },
+    });
+  };
+  useScene('boxing', <BoxingScene match={match} session={session} onOver={over} />, [match]);
+  useTick(15);
+  const m = match;
+  const kind = m.attack && m.foe === 'telegraph' ? attackKind(m.attack) : null;
+  return (
+    <>
+      <div className="fight-top">
+        <div className="fighter me"><strong>{profile.name}</strong><Bar v={m.health / 100} className="hp" /><Bar v={m.stamina / 100} className="st" /></div>
+        <div className="clock"><b>{clock(m.phase === 'rest' ? m.timer : m.clock)}</b><span>{m.phase === 'rest' ? 'Descanso' : `Asalto ${m.round} de ${m.opt.rounds}`}</span></div>
+        <div className="fighter foe"><strong>{m.foeDef.name}</strong><Bar v={m.foeHealth / m.foeDef.health} className="hp" /><Bar v={m.foeStamina / 100} className="st" /></div>
+      </div>
+      {kind && <div className="cue">{DEFENSE[kind]}{kind === 'hook' && <small>o esquiva a tu {attackSide(m.attack!) === 'L' ? 'izquierda' : 'derecha'}</small>}</div>}
+      {m.phase === 'intro' && <div className="big"><h2>{m.foeDef.name}</h2><p>«{m.foeDef.intro}»</p></div>}
+      {m.phase === 'rest' && <div className="big"><h2>Respira</h2><p>Levanta los brazos para seguir ya.</p></div>}
+      {m.phase === 'foeDown' && <div className="big"><h2>{m.count || ''}</h2></div>}
+      {m.phase === 'playerDown' && (
+        <div className="big"><h2>{m.count || '¡Arriba!'}</h2><p>{m.knockdowns.player >= 3 ? 'Tercera caída' : '¡Golpea rápido para levantarte!'}</p><Bar v={m.getUp / m.getUpNeeded} className="up" /></div>
+      )}
+      {m.phase === 'over' && <div className="big"><h2>{m.outcome === 'nulo' ? 'Nulo' : m.outcome === 'puntos' ? 'A los puntos' : m.outcome}</h2></div>}
+      {m.combo > 2 && <div className="combo"><b>{m.combo}</b> golpes seguidos</div>}
+      <Fit session={session} />
+    </>
+  );
+}
+
+function Rhythm({ spec }: { spec: Of<'rhythm'> }) {
+  const song = SONGS.find((x) => x.id === spec.song)!;
+  const [run] = useState(() => new RhythmRun(buildChart(song, spec.level), spec.level, save.get().profile.settings.delayMs / 1000));
+  const session = useSession('rhythm', spec);
+  const over = () => {
+    const key = `${song.id}:${spec.level}`;
+    session.finish({
+      title: `${song.name} (${LEVELS[spec.level].name})`, score: run.score, won: run.accuracy > 0.5, coins: Math.round(run.score / 1500),
+      headline: `Nota ${run.grade}`,
+      lines: [['Precisión', `${Math.round(run.accuracy * 100)} %`], ['Combo máximo', String(run.maxCombo)]],
+      progress: (p) => (run.score > (p.songs[key] ?? 0) ? { songs: { ...p.songs, [key]: run.score } } : {}),
+    });
+  };
+  useScene('rhythm', <RhythmScene run={run} song={song} speed={spec.speed} session={session} onOver={over} />, [run]);
+  useTick(15);
+  const t = audio.position();
+  const next = run.chart.obstacles.find((o) => o.t + o.dur > t);
+  const warn = next && next.t - t < 1.5 ? next.kind : null;
+  return (
+    <>
+      <div className="beat-top">
+        <div className="score"><b>{run.score.toLocaleString('es')}</b><span>{song.name}</span></div>
+        <Bar v={t / run.chart.duration} className="song-bar" />
+        <div className={`mult x${run.multiplier}`}><b>×{run.multiplier}</b><span>Combo {run.combo}</span></div>
+      </div>
+      {t < 0 && <div className="big"><h2>{Math.ceil(-t)}</h2><p>Rojo con la izquierda, azul con la derecha</p></div>}
+      {warn && <div className="cue">{warn === 'agachar' ? 'Agáchate' : warn === 'izquierda' ? 'A la izquierda' : 'A la derecha'}</div>}
+      <Fit session={session} />
+    </>
+  );
+}
+
+function Gym({ spec }: { spec: Of<'gym'> }) {
+  const s = save.get().profile.settings;
+  const free = spec.kind === 'free';
+  const [gym] = useState(() => new GymSession(
+    spec.kind === 'routine' ? buildRoutine(spec.minutes, spec.focus, s.intensity, s.restSeconds, spec.custom)
+    : spec.kind === 'free' ? [{ kind: 'work', exercise: spec.exercise, seconds: 1, stage: 'principal' }]
+    : spec.kind === 'warmup' ? warmupBlocks() : cooldownBlocks(),
+    s.intensity, s.stance, free));
+  const session = useSession('gym', spec);
+  const title = spec.kind === 'routine' ? `Rutina de ${spec.minutes} min` : spec.kind === 'free' ? EXERCISES[spec.exercise].name : spec.kind === 'warmup' ? 'Calentamiento' : 'Vuelta a la calma';
+  const over = () => session.finish({
+    title, score: gym.score, won: true, headline: '¡Buen trabajo!',
+    lines: gym.combosDone ? [['Combinaciones', String(gym.combosDone)]] : [],
+  });
+  useScene('gym', <GymScene gym={gym} session={session} onOver={over} />, [gym]);
+  useTick(10);
+  // Aquí OK salta de ejercicio o termina la práctica libre.
+  useEffect(() => input.onNav((a) => {
+    if (a === 'ok') free ? over() : gym.skip();
+    else if (a === 'back' || a === 'pause') setPaused(true);
+  }), [gym]);
+  const rest = gym.block.kind === 'rest';
+  const stages = { calentamiento: 'Calentamiento', principal: 'Entrenamiento', calma: 'Vuelta a la calma' };
+  return (
+    <>
+      <section className="gym-card">
+        <p>{free ? 'Práctica libre' : stages[gym.block.stage]}</p>
+        <h2>{rest ? 'Descanso' : gym.exercise.name}</h2>
+        <p className="cueline">{rest ? `Después: ${gym.exercise.name}` : gym.exercise.cue}</p>
+        {!free && <div className="count-down">{clock(Math.ceil(gym.left))}</div>}
+        {!rest && gym.exercise.unit && <p className="reps"><b>{gym.reps}</b>{!free && ` / ${gym.goal}`} {gym.exercise.unit}</p>}
+        {!rest && gym.goal > 0 && <Bar v={gym.reps / gym.goal} />}
+      </section>
+      {gym.block.exercise === 'combos' && !rest && (
+        <ol className="combo-seq">{gym.combo.map((c, i) => <li key={i} className={`${c.hand} ${i < gym.comboAt ? 'done' : i === gym.comboAt ? 'now' : ''}`}>{c.label}<small>{c.hand === 'L' ? 'izquierda' : 'derecha'}</small></li>)}</ol>
+      )}
+      {!free && <Bar v={gym.elapsed / gym.total} className="total" />}
+      <button type="button" className="tip" onClick={() => (free ? over() : gym.skip())}>{free ? 'OK para terminar' : 'OK para pasar al siguiente'}</button>
+      <Fit session={session} />
+    </>
+  );
+}
+
+const BOSS_CUE = { barrido: 'Agáchate', izquierda: 'A la derecha', derecha: 'A la izquierda', proyectil: 'Guardia alta' };
+
+function Adventure({ spec }: { spec: Of<'adventure'> }) {
+  const world = useMemo(() => WORLDS.find((w) => w.id === spec.world)!, [spec.world]);
+  const [run] = useState(() => new AdventureRun(world, gearOf(save.get().profile.equipped), input.source !== 'phone' || input.legs));
+  const session = useSession('adventure', spec);
+  const over = () => session.finish({
+    title: world.name, score: run.score, won: run.phase === 'won', coins: run.coins,
+    headline: run.phase === 'won' ? `¡Mundo superado! ${'★'.repeat(run.stars)}` : 'Sin corazones',
+    lines: [['Monedas', String(run.coins)], ['Obstáculos', String(run.cleared)]],
+    progress: (p) => (run.phase === 'won' ? { stars: { ...p.stars, [world.id]: Math.max(run.stars, p.stars[world.id] ?? 0) } } : {}),
+  });
+  useScene('adventure', <AdventureScene run={run} session={session} onOver={over} />, [run]);
+  useTick(15);
+  const next = run.phase === 'run' ? run.entities.find((e) => e.state === 'on' && e.kind !== 'coin') : undefined;
+  const near = next && next.d - run.d < 8 ? next : null;
+  let cue = '';
+  if (run.phase === 'boss') cue = run.bossState === 'telegraph' ? BOSS_CUE[run.bossAttack] : run.bossState === 'open' ? '¡Golpea!' : '';
+  else if (near) cue = { beam: 'Agáchate', hurdle: '¡Rodilla arriba!', wall: near.lane > 0 ? 'A la derecha' : 'A la izquierda', crate: '¡Rómpela!', enemy: '¡Golpea!', chest: '¡Ábrelo a golpes!', coin: '' }[near.kind];
+  else if (run.phase === 'run' && run.speed < 0.4) cue = 'Corre en el sitio';
+  return (
+    <>
+      <div className="adv-top">
+        <div className="hearts" aria-label={`${run.hearts} corazones`}>{Array.from({ length: run.gear.hearts }, (_, i) => <i key={i} className={i < run.hearts ? 'on' : ''} />)}</div>
+        {run.phase === 'run'
+          ? <div className="way"><Bar v={run.d / world.length} /><span>{Math.max(0, Math.round(world.length - run.d))} m hasta {world.boss.name}</span></div>
+          : <div className="way boss"><Bar v={run.bossHp / world.boss.hp} className="hp" /><span>{world.boss.name}</span></div>}
+        <div className="coins">{run.coins}</div>
+      </div>
+      {cue && <div className={`cue ${cue.startsWith('¡Golpea') ? 'go' : ''}`}>{cue}</div>}
+      <Fit session={session} />
+    </>
+  );
+}

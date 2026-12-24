@@ -1,0 +1,48 @@
+import type { CalMessage } from '../net/protocol';
+import type { LinkStatus } from '../net/socket';
+import { Store } from '../engine/store';
+import type { Rewards } from '../fitness/progress';
+import type { ModeId, WorkoutRecord } from '../fitness/types';
+import type { ExerciseId, Focus } from '../modes/gym/routine';
+import type { Level } from '../modes/rhythm/chart';
+
+export type PlaySpec =
+  | { mode: 'boxing'; foe: string; championship?: string; rounds: number; difficulty: number }
+  | { mode: 'rhythm'; song: string; level: Level; speed: number }
+  | { mode: 'gym'; kind: 'routine'; minutes: number; focus: Focus; custom?: ExerciseId[] }
+  | { mode: 'gym'; kind: 'free'; exercise: ExerciseId }
+  | { mode: 'gym'; kind: 'warmup' | 'cooldown'; then?: PlaySpec }
+  | { mode: 'adventure'; world: string };
+
+export type Screen =
+  | { id: 'pair' } | { id: 'tutorial' } | { id: 'home' } | { id: 'boxing' } | { id: 'rhythm' } | { id: 'gym' } | { id: 'adventure' }
+  | { id: 'avatar' } | { id: 'progress' } | { id: 'settings' }
+  | { id: 'play'; spec: PlaySpec; key: number }
+  | { id: 'results'; record: WorkoutRecord; rewards: Rewards; spec: PlaySpec; lines: [string, string][]; headline: string };
+
+interface AppState {
+  screen: Screen;
+  link: LinkStatus;
+  room: string;
+  phone: boolean;
+  latency: number;
+  /** Estado de calibración que informa el móvil. */
+  cal: CalMessage | null;
+  /** El jugador está en el encuadre. */
+  tracking: boolean;
+  keyboard: boolean;
+}
+
+export const app = new Store<AppState>({
+  screen: { id: 'pair' }, link: 'connecting', room: '', phone: false, latency: 0,
+  cal: null, tracking: false, keyboard: false,
+});
+
+export const go = (screen: Screen) => app.set({ screen });
+
+let plays = 0;
+export const start = (spec: PlaySpec) => go({ id: 'play', spec, key: ++plays });
+
+export const MODE_NAMES: Record<ModeId, string> = {
+  boxing: 'Boxeo VS', rhythm: 'Boxeo rítmico', gym: 'Gimnasio', adventure: 'Aventura Fitness',
+};

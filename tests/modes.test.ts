@@ -1,0 +1,229 @@
+import { describe, expect, it } from 'vitest';
+import { seeded, SONGS } from '../src/audio/songs';
+import { defaultProfile, applyWorkout, goalProgress, levelOf, streak, xpForLevel } from '../src/fitness/progress';
+import { FitnessTracker } from '../src/fitness/tracker';
+import { AdventureRun, bossSafe, gearOf } from '../src/modes/adventure/run';
+import { WORLDS } from '../src/modes/adventure/worlds';
+import { defended, Match } from '../src/modes/boxing/match';
+import { OPPONENTS } from '../src/modes/boxing/opponents';
+import { buildRoutine } from '../src/modes/gym/routine';
+import { GymSession } from '../src/modes/gym/session';
+import { buildChart, type Level } from '../src/modes/rhythm/chart';
+import { RhythmRun } from '../src/modes/rhythm/run';
+import { neutralBody, type BodyState, type PunchMove, type PunchType } from '../src/pose/types';
+
+const punch = (hand: 'L' | 'R', type: PunchType = 'jab', power = 0.6): PunchMove => ({ k: 'punch', hand, type, power, speed: 5, reach: 1 });
+const DT = 1 / 60;
+
+function fight(foe: number, skill: { rate: number; defend: number }, seed: number, difficulty = 1) {
+  const rand = seeded(seed);
+  const m = new Match(OPPONENTS[foe], { rounds: 3, roundSeconds: 60, restSeconds: 5, difficulty, rand });
+  const body = neutralBody();
+  const types: PunchType[] = ['jab', 'cross', 'hook', 'uppercut'];
+  let react = false;
+  let steps = 0;
+  while (m.phase !== 'over' && steps++ < 60 * 600) {
+    m.update(DT, body);
+    for (const e of m.drain()) if (e.e === 'telegraph') react = rand() < skill.defend;
+    const threat = m.foe === 'telegraph' || m.foe === 'strike';
+    body.guard = threat && react ? (m.attack?.startsWith('body') ? 'low' : 'high') : 'none';
+    if (body.guard === 'none' && rand() < skill.rate * DT) m.punch(punch(rand() < 0.5 ? 'L' : 'R', types[Math.floor(rand() * 4)]), body);
+  }
+  return m;
+}
+const winRate = (foe: number, skill: { rate: number; defend: number }, d = 1) => {
+  let w = 0;
+  for (let s = 1; s <= 30; s++) if (fight(foe, skill, s * 991, d).winner === 'player') w++;
+  return w / 30;
+};
+
+describe('boxeo', () => {
+  it('siempre termina y quedarse quieto pierde', () => {
+    for (let f = 0; f < OPPONENTS.length; f++) {
+      const m = fight(f, { rate: 0, defend: 0 }, 5);
+      expect(m.phase).toBe('over');
+      expect(m.winner).toBe('foe');
+    }
+  });
+  it('dificultad creciente: el primero es asequible y el último exige defenderse', () => {
+    expect(winRate(0, { rate: 1, defend: 0.3 })).toBeGreaterThan(0.8);
+    expect(winRate(8, { rate: 1, defend: 0.2 })).toBeLessThan(0.35);
+    expect(winRate(8, { rate: 1.9, defend: 0.85 })).toBeGreaterThan(0.6);
+  });
+  it('un combate da para hacer ejercicio', () => {
+    for (const [f, least] of [[0, 25], [4, 45], [8, 60]]) {
+      const m = fight(f, { rate: 1.6, defend: 0.8 }, 77);
+      const seconds = (m.round - 1) * 60 + (60 - m.clock);
+      expect(seconds).toBeGreaterThan(least);
+    }
+  });
+  it('cada ataque se evita como toca', () => {
+    const b = (p: Partial<BodyState>) => ({ ...neutralBody(), ...p });
+    expect(defended('hookL', b({ crouch: 0.8 }))).toBe('evade');
+    expect(defended('hookL', b({ x: 1 }))).toBeNull(); // hacia el golpe
+    expect(defended('hookL', b({ x: -1 }))).toBe('evade');
+    expect(defended('bodyR', b({ guard: 'high' }))).toBeNull();
+    expect(defended('bodyR', b({ guard: 'low' }))).toBe('guard');
+    expect(defended('jabL', b({}))).toBeNull();
+  });
+  it('se puede levantar de una caída con esfuerzo real', () => {
+    const m = new Match(OPPONENTS[0], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1 });
+    m.health = 1;
+    while (m.phase !== 'playerDown') m.update(DT, neutralBody());
+    for (let i = 0; i < 16; i++) m.punch(punch('L'), neutralBody());
+    m.update(DT, neutralBody());
+    expect(m.phase).toBe('fight');
+    expect(m.health).toBeGreaterThan(30);
+  });
+});
+
+describe('ritmo', () => {
+  const levels: Level[] = ['facil', 'normal', 'dificil'];
+  it('coreografías humanas, deterministas y con dificultad creciente', () => {
+    for (const song of SONGS) {
+      const counts = levels.map((l) => {
+        const c = buildChart(song, l);
+        expect(buildChart(song, l)).toEqual(c);
+        expect(c.obstacles.length).toBeGreaterThan(2);
+        for (let i = 1; i < c.notes.length; i++) expect(c.notes[i].t - c.notes[i - 1].t).toBeGreaterThan(0.2);
+        for (const o of c.obstacles) expect(c.notes.some((n) => n.t > o.t - 0.3 && n.t < o.t + o.dur)).toBe(false);
+        return c.notes.length;
+      });
+      expect(counts[0]).toBeLessThan(counts[1]);
+      expect(counts[1]).toBeLessThan(counts[2]);
+    }
+  });
+  it('partida perfecta y partida sin moverse', () => {
+    const chart = buildChart(SONGS[0], 'normal');
+    const good = new RhythmRun(chart, 'normal', 0.1);
+    const bad = new RhythmRun(chart, 'normal', 0.1);
+    const type = { recto: 'jab', gancho: 'hook', uppercut: 'uppercut' } as const;
+    let i = 0;
+    for (let t = 0; t < chart.duration + 1; t += DT) {
+      while (chart.notes[i] && chart.notes[i].t + 0.1 <= t) {
+        good.punch(chart.notes[i].hand, type[chart.notes[i].shape], t);
+        i++;
+      }
+      const o = chart.obstacles.find((x) => t > x.t && t < x.t + x.dur + 0.15);
+      const b = neutralBody();
+      if (o) { b.crouch = o.kind === 'agachar' ? 1 : 0; b.x = o.kind === 'izquierda' ? -1 : o.kind === 'derecha' ? 1 : 0; }
+      good.update(t, b);
+      bad.update(t, neutralBody());
+    }
+    expect(good.grade).toBe('S');
+    expect(good.crashed).toBe(0);
+    expect(good.maxCombo).toBe(chart.notes.length);
+    expect(bad.score).toBe(0);
+    expect(bad.crashed).toBe(chart.obstacles.length);
+  });
+});
+
+describe('gimnasio', () => {
+  it.each([5, 10, 15, 20, 30])('rutina de %i minutos exacta', (min) => {
+    for (const focus of ['mixto', 'boxeo', 'cardio', 'piernas'] as const)
+      for (const rest of [0, 10, 20, 40]) {
+        const r = buildRoutine(min, focus, 'media', rest);
+        expect(r.reduce((s, b) => s + b.seconds, 0)).toBe(min * 60);
+        expect(r.every((b) => b.seconds > 0)).toBe(true);
+        expect(r[0].stage).toBe('calentamiento');
+        expect(r[r.length - 1].stage).toBe('calma');
+      }
+  });
+  it('cuenta solo el ejercicio pedido y acaba a su hora', () => {
+    const s = new GymSession([
+      { kind: 'work', exercise: 'sentadillas', seconds: 10, stage: 'principal' },
+      { kind: 'rest', exercise: 'combos', seconds: 5, stage: 'principal' },
+      { kind: 'work', exercise: 'combos', seconds: 10, stage: 'principal' },
+    ], 'media', 'orthodox');
+    const b = neutralBody();
+    s.move({ k: 'squat', depth: 1 }, b);
+    s.move(punch('L'), b);
+    expect(s.reps).toBe(1);
+    for (let t = 0; t < 15.1; t += DT) s.update(DT);
+    expect(s.block.exercise).toBe('combos');
+    s.move(punch('L'), b);
+    s.move(punch('R', 'cross'), b);
+    expect(s.combosDone).toBe(1);
+    for (let t = 0; t < 10; t += DT) s.update(DT);
+    expect(s.over).toBe(true);
+  });
+});
+
+describe('aventura', () => {
+  it.each(WORLDS.map((w) => [w.name, w] as const))('%s se completa jugando bien', (_n, w) => {
+    const run = new AdventureRun(w, gearOf({}), true, seeded(9));
+    const b = neutralBody();
+    let next = 0;
+    let t = 0;
+    for (; !run.over && t < 900; t += DT) {
+      b.run = 0.7;
+      const e = run.entities.find((x) => x.state === 'on' && x.kind !== 'coin' && x.d - run.d < 4);
+      b.crouch = e?.kind === 'beam' ? 1 : 0;
+      b.x = e?.kind === 'wall' ? e.lane : 0;
+      b.guard = 'none';
+      if (e?.kind === 'hurdle' && e.d - run.d < 2) run.move({ k: 'knee', side: 'L' });
+      if (run.phase === 'boss' && (run.bossState === 'telegraph' || run.bossState === 'strike')) {
+        const a = run.bossAttack;
+        b.crouch = a === 'barrido' ? 1 : 0;
+        b.x = a === 'izquierda' ? 1 : a === 'derecha' ? -1 : 0;
+        b.guard = a === 'proyectil' ? 'high' : 'none';
+        expect(bossSafe(a, b)).toBe(true);
+      } else if (t > next) {
+        next = t + 0.5;
+        run.move(punch(Math.random() < 0.5 ? 'L' : 'R'));
+      }
+      run.update(DT, b);
+    }
+    expect(run.phase).toBe('won');
+    expect(run.stars).toBe(3);
+    expect(t / 60).toBeGreaterThan(1.2);
+    expect(t / 60).toBeLessThan(7);
+  });
+  it('sin correr no se avanza, y sin defenderse se pierde', () => {
+    const run = new AdventureRun(WORLDS[0], gearOf({}));
+    for (let t = 0; t < 10; t += DT) run.update(DT, neutralBody());
+    expect(run.d).toBe(0);
+    for (let t = 0; t < 300 && !run.over; t += DT) {
+      run.update(DT, { ...neutralBody(), run: 1 });
+      if (run.blocker) run.move(punch('L'));
+    }
+    expect(run.phase).toBe('lost');
+  });
+});
+
+describe('progreso físico', () => {
+  const session = (at: number, minutes = 5) => {
+    const tr = new FitnessTracker(70, 'media');
+    for (let t = 0; t < minutes * 60; t += 0.5) {
+      tr.move(punch(t % 1 ? 'L' : 'R'));
+      tr.update(0.5, neutralBody());
+    }
+    return { ...tr.finish('gym', 'x', 10, true), at };
+  };
+  it('calorías en un rango creíble', () => {
+    const idle = new FitnessTracker(70, 'media');
+    for (let i = 0; i < 600; i++) idle.update(1, neutralBody());
+    expect(idle.counters.calories).toBeLessThan(20);
+    expect(idle.counters.activeSeconds).toBe(0);
+    const r = session(0, 10);
+    expect(r.calories).toBeGreaterThan(70); // boxeo de 10 min con 70 kg: ~90-130 kcal
+    expect(r.calories).toBeLessThan(135);
+  });
+  it('niveles, racha, objetivos y logros', () => {
+    expect(levelOf(0).level).toBe(1);
+    expect(levelOf(xpForLevel(5)).level).toBe(5);
+    const now = new Date(2026, 11, 24, 18).getTime();
+    const day = 864e5;
+    expect(streak([{ at: now - day }, { at: now - 2 * day }], now)).toBe(2);
+    expect(streak([{ at: now - 2 * day }], now)).toBe(0);
+    const p = defaultProfile();
+    p.goals.dailyMinutes = 4;
+    const r = session(now);
+    const out = applyWorkout(p, r, [r]);
+    expect(out.rewards.goalsMet).toContain('Minutos activos hoy');
+    expect(out.rewards.achievements.map((a) => a.id)).toContain('cien');
+    expect(out.profile.totals.sessions).toBe(1);
+    expect(p.totals.sessions).toBe(0);
+    expect(goalProgress(out.profile, [r], now)[2].value).toBe(1);
+  });
+});

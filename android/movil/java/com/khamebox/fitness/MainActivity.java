@@ -1,0 +1,236 @@
+package com.khamebox.fitness;
+
+import android.Manifest;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.bluetooth.BluetoothSocket;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.net.nsd.NsdManager;
+import android.net.nsd.NsdServiceInfo;
+import android.os.Build;
+import android.os.Bundle;
+import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
+import android.webkit.WebView;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.Inet4Address;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.util.ArrayDeque;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** App móvil y de tablet: cámara, detección del cuerpo y túnel hacia la TV por WiFi o Bluetooth. */
+public final class MainActivity extends GameActivity {
+    private static final int ASK_CAMERA = 1;
+    private static final int ASK_BLUETOOTH = 2;
+
+    private interface Dialer { LocalServer.Conn dial() throws IOException; }
+
+    private LocalServer server;
+    private final GameRelay allInOne = new GameRelay();
+    private volatile Dialer target;
+    private volatile String scanned = "null";
+    private final Map<String, String> found = new ConcurrentHashMap<>();
+    private NsdManager nsd;
+    private NsdManager.DiscoveryListener discovery;
+    private final ArrayDeque<NsdServiceInfo> pending = new ArrayDeque<>();
+    private boolean resolving;
+    private PermissionRequest cameraRequest;
+
+    @Override protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        readLink(getIntent());
+        try {
+            // Puerto fijo si es posible: el progreso guardado en modo tablet va ligado a él.
+            server = new LocalServer(getAssets(), false, new int[] {Radio.PORT, 8788, 8789, 0}, this::tunnel, () -> "{\"phoneUrls\":[]}");
+        } catch (IOException e) {
+            throw new IllegalStateException("No se pudo abrir el servidor local", e);
+        }
+        openGame(server.port(), "/movil");
+    }
+
+    @Override protected void onWebReady(WebView web) {
+        web.addJavascriptInterface(new Bridge(), "KhameNative");
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        readLink(intent);
+        if (!scanned.equals("null") && web != null) web.reload();
+    }
+
+    /** Enlace del QR de la TV: khamebox://tv?h=192.168.1.20&p=8787 */
+    private void readLink(Intent intent) {
+        Uri u = intent == null ? null : intent.getData();
+        if (u == null || !"khamebox".equals(u.getScheme())) return;
+        String host = u.getQueryParameter("h");
+        String port = u.getQueryParameter("p");
+        if (host == null || port == null || !host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || !port.matches("\\d{2,5}")) return;
+        scanned = "{\"host\":" + Radio.json(host) + ",\"port\":" + port + "}";
+    }
+
+    /** Copia la conexión del WebView hacia la TV, byte a byte y en los dos sentidos. */
+    private void tunnel(LocalServer.Conn local, Map<String, String> headers, byte[] head) throws IOException {
+        Dialer d = target;
+        if (d == null) {
+            allInOne.handle(local, headers, head); // tablet todo en uno: no hay otra pantalla
+            return;
+        }
+        LocalServer.Conn tv = d.dial();
+        try {
+            tv.out.write(head);
+            tv.out.flush();
+            Thread back = new Thread(() -> pump(tv, local), "tv-movil");
+            back.start();
+            pump(local, tv);
+        } finally {
+            tv.close();
+        }
+    }
+
+    private static void pump(LocalServer.Conn from, LocalServer.Conn to) {
+        byte[] buf = new byte[4096];
+        try {
+            InputStream in = from.in;
+            OutputStream out = to.out;
+            for (int n; (n = in.read(buf)) > 0; ) {
+                out.write(buf, 0, n);
+                out.flush();
+            }
+        } catch (IOException ignored) {
+        } finally {
+            from.close();
+            to.close();
+        }
+    }
+
+    private BluetoothAdapter bluetooth() {
+        BluetoothManager m = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+        return m == null ? null : m.getAdapter();
+    }
+
+    private boolean mayUseBluetooth() {
+        return Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Lo que ve JavaScript como window.KhameNative (ver src/net/native.ts). */
+    private final class Bridge {
+        @JavascriptInterface public String devices() {
+            StringBuilder bt = new StringBuilder();
+            try {
+                BluetoothAdapter a = mayUseBluetooth() ? bluetooth() : null;
+                if (a != null && a.isEnabled()) {
+                    for (BluetoothDevice d : a.getBondedDevices()) {
+                        if (bt.length() > 0) bt.append(',');
+                        bt.append("{\"name\":").append(Radio.json(d.getName())).append(",\"address\":").append(Radio.json(d.getAddress())).append('}');
+                    }
+                }
+            } catch (SecurityException ignored) { }
+            return "{\"wifi\":[" + String.join(",", found.values()) + "],\"bluetooth\":[" + bt + "],\"scanned\":" + scanned + "}";
+        }
+
+        @JavascriptInterface public void connectWifi(String host, int port) {
+            scanned = "null";
+            target = () -> {
+                Socket s = new Socket();
+                s.setTcpNoDelay(true);
+                s.connect(new InetSocketAddress(host, port), 4000);
+                return new LocalServer.Conn(s.getInputStream(), s.getOutputStream(), false, s);
+            };
+        }
+
+        @JavascriptInterface public void connectBluetooth(String address) {
+            target = () -> {
+                try {
+                    BluetoothAdapter a = bluetooth();
+                    if (a == null) throw new IOException("sin Bluetooth");
+                    BluetoothSocket s = a.getRemoteDevice(address).createRfcommSocketToServiceRecord(Radio.BLUETOOTH);
+                    s.connect();
+                    return new LocalServer.Conn(s.getInputStream(), s.getOutputStream(), false, s);
+                } catch (SecurityException e) {
+                    throw new IOException(e);
+                }
+            };
+        }
+
+        @JavascriptInterface public void playHere() { target = null; }
+
+        @JavascriptInterface public void enableBluetooth() {
+            if (!mayUseBluetooth()) runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, ASK_BLUETOOTH));
+        }
+    }
+
+    @Override protected void onCameraRequest(PermissionRequest request) {
+        for (String r : request.getResources()) {
+            if (!PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r)) {
+                request.deny(); // solo vídeo: el micrófono no se usa
+                return;
+            }
+        }
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            request.grant(request.getResources());
+        } else {
+            cameraRequest = request;
+            requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        if (code != ASK_CAMERA || cameraRequest == null) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) cameraRequest.grant(cameraRequest.getResources());
+        else cameraRequest.deny();
+        cameraRequest = null;
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        nsd = (NsdManager) getSystemService(Context.NSD_SERVICE);
+        if (nsd == null || discovery != null) return;
+        discovery = new NsdManager.DiscoveryListener() {
+            @Override public void onStartDiscoveryFailed(String t, int e) { discovery = null; }
+            @Override public void onStopDiscoveryFailed(String t, int e) { }
+            @Override public void onDiscoveryStarted(String t) { }
+            @Override public void onDiscoveryStopped(String t) { }
+            @Override public void onServiceFound(NsdServiceInfo s) {
+                runOnUiThread(() -> { pending.add(s); resolveNext(); });
+            }
+            @Override public void onServiceLost(NsdServiceInfo s) { found.remove(s.getServiceName()); }
+        };
+        nsd.discoverServices(Radio.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery);
+    }
+
+    /** Android solo resuelve un servicio a la vez: se hace en cola. */
+    private void resolveNext() {
+        if (resolving || pending.isEmpty()) return;
+        resolving = true;
+        nsd.resolveService(pending.poll(), new NsdManager.ResolveListener() {
+            @Override public void onResolveFailed(NsdServiceInfo s, int e) { next(); }
+            @Override public void onServiceResolved(NsdServiceInfo s) {
+                if (s.getHost() instanceof Inet4Address) {
+                    found.put(s.getServiceName(), "{\"name\":" + Radio.json(s.getServiceName().replace("KhameBox ", "")) + ",\"host\":"
+                        + Radio.json(s.getHost().getHostAddress()) + ",\"port\":" + s.getPort() + "}");
+                }
+                next();
+            }
+            private void next() { runOnUiThread(() -> { resolving = false; resolveNext(); }); }
+        });
+    }
+
+    @Override protected void onPause() {
+        if (nsd != null && discovery != null) nsd.stopServiceDiscovery(discovery);
+        discovery = null;
+        super.onPause();
+    }
+
+    @Override protected void onDestroy() {
+        if (server != null) server.close();
+        super.onDestroy();
+    }
+}
