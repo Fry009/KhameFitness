@@ -1,40 +1,63 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audio, say } from '../../audio/audio';
 import { BACKGROUND } from '../../audio/songs';
 import { Avatar } from '../../characters/Avatar';
 import type { Rig } from '../../characters/rig';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
-import { DebrisMesh, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
+import { DebrisMesh, FirstPersonGloves, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
+import { Impact, ImpactMesh } from '../../engine/impact';
 import { HAZE, Park, Sky } from '../../engine/park';
-import { save } from '../../fitness/db';
+import { useStore } from '../../engine/store';
+import { save, updateSettings } from '../../fitness/db';
 import { BodyAnimator } from '../../pose/simulator';
-import type { PunchType } from '../../pose/types';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
+import { BLOW_NAMES as NAMES } from '../blows';
 import { attackKind, attackSide, type Match } from './match';
 
-const NAMES: Record<PunchType, string> = { jab: 'Jab', cross: 'Directo', hook: 'Gancho', uppercut: 'Uppercut' };
+const CONFETTI = ['#e5383b', '#ffc531', '#3f9bf0', '#3ecf9b', '#ffffff'];
 
 export function Ring() {
   const canvas = useLabel((c, w, h) => {
-    c.fillStyle = '#ffffff';
+    // Lona con luz en el centro, trama de tela y esquinas de color.
+    const g = c.createRadialGradient(w / 2, h / 2, 60, w / 2, h / 2, w * 0.72);
+    g.addColorStop(0, '#ffffff');
+    g.addColorStop(1, '#cfdeec');
+    c.fillStyle = g;
     c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(70, 110, 150, .045)';
+    for (let i = 0; i < w; i += 8) {
+      c.fillRect(i, 0, 3, h);
+      c.fillRect(0, i, w, 3);
+    }
+    for (const [x, y, tint] of [[0, 0, '#e5383b'], [w, h, '#1f5fd6'], [0, h, '#ffc531'], [w, 0, '#ffc531']] as [number, number, string][]) {
+      c.fillStyle = tint;
+      c.beginPath();
+      c.arc(x, y, w * 0.17, 0, 7);
+      c.fill();
+    }
     c.strokeStyle = '#3b93ea';
-    c.lineWidth = 16;
-    c.strokeRect(26, 26, w - 52, h - 52);
+    c.lineWidth = w / 40;
+    c.strokeRect(w / 20, h / 20, w * 0.9, h * 0.9);
     c.fillStyle = '#e5383b';
     c.beginPath();
-    c.arc(w / 2, h / 2, 118, 0, 7);
+    c.arc(w / 2, h / 2, w * 0.23, 0, 7);
     c.fill();
+    c.strokeStyle = '#ffffff';
+    c.lineWidth = w / 90;
+    c.beginPath();
+    c.arc(w / 2, h / 2, w * 0.205, 0, 7);
+    c.stroke();
     c.fillStyle = '#ffffff';
-    c.font = '900 58px "Archivo Variable", sans-serif';
+    c.font = '900 112px "Archivo Variable", sans-serif';
     c.textAlign = 'center';
-    c.fillText('KHAME', w / 2, h / 2 - 4);
-    c.fillText('BOX', w / 2, h / 2 + 52);
-  }, 512, 512);
+    c.fillText('KHAME', w / 2, h / 2 - 8);
+    c.fillText('BOX', w / 2, h / 2 + 102);
+  }, 1024, 1024);
   // Faldón del ring: lona azul marino con el nombre repetido.
   const skirt = useLabel((c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h);
@@ -104,6 +127,16 @@ function Crowd({ excite }: { excite: { v: number } }) {
   const heads = useRef<THREE.InstancedMesh>(null);
   const arms = useRef<THREE.InstancedMesh>(null);
   const hairs = useRef<THREE.InstancedMesh>(null);
+  const faces = useRef<THREE.InstancedMesh>(null);
+  /** Dos ojos y una sonrisa en una sola pieza. */
+  const face = useMemo(() => {
+    const parts: THREE.BufferGeometry[] = [-0.055, 0.055].map((x) => new THREE.SphereGeometry(0.021, 8, 6).scale(1, 1.35, 0.6).translate(x, 0.015, 0.158));
+    parts.push(new THREE.TorusGeometry(0.045, 0.009, 5, 10, Math.PI).rotateZ(Math.PI).translate(0, -0.045, 0.158));
+    const g = mergeGeometries(parts)!;
+    parts.forEach((p) => p.dispose());
+    return g;
+  }, []);
+  useEffect(() => () => face.dispose(), [face]);
   const seats = useMemo(() => {
     const out: { x: number; y: number; z: number; f: number; fan: number }[] = [];
     for (let row = 0; row < 3; row++)
@@ -139,6 +172,7 @@ function Crowd({ excite }: { excite: { v: number } }) {
       o.position.set(s.x, y + 0.5, s.z);
       o.updateMatrix();
       heads.current!.setMatrixAt(i, o.matrix);
+      faces.current!.setMatrixAt(i, o.matrix);
       o.position.set(s.x, y + 0.515, s.z - 0.03);
       o.rotation.set(-0.35, 0, 0);
       o.updateMatrix();
@@ -154,7 +188,7 @@ function Crowd({ excite }: { excite: { v: number } }) {
         arms.current!.setMatrixAt(i * 2 + (side > 0 ? 1 : 0), o.matrix);
       }
     });
-    for (const m of [bodies, heads, hairs, arms]) m.current!.instanceMatrix.needsUpdate = true;
+    for (const m of [bodies, heads, faces, hairs, arms]) m.current!.instanceMatrix.needsUpdate = true;
   });
   return (
     <>
@@ -165,6 +199,9 @@ function Crowd({ excite }: { excite: { v: number } }) {
       <instancedMesh ref={heads} args={[undefined, undefined, seats.length]} frustumCulled={false}>
         <sphereGeometry args={[0.17, 14, 10]} />
         <meshLambertMaterial />
+      </instancedMesh>
+      <instancedMesh ref={faces} args={[face, undefined, seats.length]} frustumCulled={false}>
+        <meshBasicMaterial color="#2b1c1c" />
       </instancedMesh>
       <instancedMesh ref={hairs} args={[undefined, undefined, seats.length]} frustumCulled={false}>
         <sphereGeometry args={[0.187, 14, 7, 0, Math.PI * 2, 0, 1.5]} />
@@ -196,12 +233,18 @@ export function Outdoors() {
 export function BoxingScene({ match, session, onOver }: { match: Match; session: Session; onOver: () => void }) {
   const { profile } = save.get();
   const { settings } = profile;
+  const view = useStore(save, (s) => s.profile.settings.view);
+  const inside = view === 'first';
   const foeAnim = useMemo(() => new BodyAnimator(0.08), []);
   const foeRig = useRef<Rig>(null);
   const recoil = useMemo(() => ({ foe: new Spring(150, 13), me: new Spring(150, 13), foeFall: 0, meFall: 0, cam: 0 }), []);
-  const debris = useMemo(() => new Debris(70), []);
+  const debris = useMemo(() => new Debris(150), []);
   const shake = useMemo(() => new Shake(), []);
   const excite = useMemo(() => ({ v: 0.2 }), []);
+  const impact = useMemo(() => new Impact(), []);
+  /** Congelar unas centésimas al conectar: es lo que hace que un golpe pese. */
+  const freeze = useRef(0);
+  const launched = useRef(false);
   const flash = useRef<THREE.PointLight>(null);
   const warn = useRef<THREE.Mesh>(null);
   const spot = useMemo(() => new THREE.Vector3(), []);
@@ -211,8 +254,20 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
     say(`${match.foeDef.name}, ${match.foeDef.nick}. ${match.foeDef.intro}`, settings.voice);
   }, [match]);
 
+  useEffect(() => {
+    const swap = (e: KeyboardEvent) => {
+      if (e.code === 'KeyC' && !e.repeat && !e.ctrlKey && !e.metaKey) updateSettings({ view: save.get().profile.settings.view === 'first' ? 'third' : 'first' });
+    };
+    addEventListener('keydown', swap);
+    return () => removeEventListener('keydown', swap);
+  }, []);
+
   useMoves((m) => {
-    if (m.k === 'punch') {
+    if (m.k === 'kick') {
+      if (match.phase === 'fight' && !settings.kicks) return pop('En boxeo solo valen los puños', 'info', 900);
+      match.kick(m, input.body);
+      if (match.phase === 'fight') audio.fx('whoosh');
+    } else if (m.k === 'punch') {
       match.punch(m, input.body);
       if (match.phase === 'fight') audio.fx('whoosh');
     } else if (m.k === 'knee' || m.k === 'step') match.effort();
@@ -220,7 +275,8 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
   });
 
   useGameLoop(session, (dt) => {
-    match.update(dt, input.body);
+    freeze.current = Math.max(0, freeze.current - dt);
+    match.update(freeze.current ? dt * 0.08 : dt, input.body);
     const g = foeAnim.target;
     g.guard = match.foe === 'block' || match.foe === 'idle' ? 'high' : 'low';
     g.x = match.foeX * -0.5;
@@ -234,14 +290,19 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
       switch (e.e) {
         case 'hit': {
           audio.fx('hit', e.power);
-          recoil.foe.kick(1.6 + e.power * 3);
-          shake.hit(e.power * 0.12);
+          const kick = e.type === 'front' || e.type === 'round';
+          recoil.foe.kick((1.6 + e.power * 3) * (kick ? 1.45 : 1));
+          shake.hit(e.power * (kick ? 0.22 : 0.12));
+          freeze.current = kick || e.counter ? 0.09 : 0.03 + e.power * 0.04;
+          if (!e.body) foeRig.current?.jolt(0.5 + e.power * 0.9, e.type === 'hook' || e.type === 'round' ? (e.hand === 'L' ? 1 : -1) : 0);
           excite.v = Math.min(1, excite.v + 0.15 + e.power * 0.2);
           foeRig.current?.group.getWorldPosition(spot);
-          const y = e.type === 'uppercut' ? 1.25 : 1.15;
+          const y = e.body ? 0.82 : e.type === 'uppercut' ? 1.25 : 1.15;
+          // De cerca el estallido llena la pantalla: en primera persona va a la mitad.
+          impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.5 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)));
           debris.burst(match.foeX * 0.5, y, -0.45, 4 + Math.round(e.power * 7), 1.6 + e.power * 2, e.counter ? '#ffc531' : '#fffaf0', 0.045);
           if (flash.current && settings.lights) flash.current.intensity = 4 + e.power * 8;
-          pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : NAMES[e.type], e.counter ? 'great' : 'good', 600);
+          pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : e.body && e.type !== 'front' ? `${NAMES[e.type]} al cuerpo` : NAMES[e.type], e.counter ? 'great' : 'good', 600);
           break;
         }
         case 'blocked': audio.fx('block'); pop('Bloqueado', 'info', 500); break;
@@ -263,7 +324,9 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           break;
         case 'count': audio.fx('tick'); break;
         case 'up': pop(e.who === 'player' ? '¡En pie!' : 'Se levanta…', e.who === 'player' ? 'great' : 'info', 1200); break;
-        case 'over': audio.fx('bell'); audio.fx('crowd'); excite.v = 1; break;
+        case 'over':
+          if (match.winner === 'player') CONFETTI.forEach((c, i) => debris.burst((i - 2) * 0.6, 2.1, -0.4, 26, 3.4, c, 0.05));
+          audio.fx('bell'); audio.fx('crowd'); excite.v = 1; break;
       }
     }
     if (match.phase === 'over' && match.timer <= 0) onOver();
@@ -272,9 +335,20 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
   const lastStrike = useRef(false);
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
+    const kind = match.attack ? attackKind(match.attack) : null;
+    const kicking = kind === 'front' || kind === 'high';
+    if (match.foe === 'telegraph' && match.attack && kicking) {
+      if (match.foeT < 0.5) launched.current = false;
+      // La rodilla arriba avisa; la pierna sale un poco antes para llegar justo al impacto.
+      if (match.foeT < 0.86) foeAnim.knee(attackSide(match.attack));
+      else if (!launched.current) {
+        launched.current = true;
+        foeAnim.kick(attackSide(match.attack), kind === 'high' ? 'round' : 'front', 1.6);
+        foeRig.current?.kick(attackSide(match.attack), kind === 'high' ? 'round' : 'front');
+      }
+    }
     const striking = match.foe === 'strike';
-    if (striking && !lastStrike.current && match.attack) {
-      const kind = attackKind(match.attack);
+    if (striking && !lastStrike.current && match.attack && !kicking) {
       const hand = attackSide(match.attack);
       foeAnim.punch(hand, kind === 'hook' ? 'hook' : kind === 'upper' ? 'uppercut' : 'jab', 1.5);
       foeRig.current?.strike(hand);
@@ -285,22 +359,48 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
     const mark = warn.current!;
     mark.visible = match.foe === 'telegraph';
     if (mark.visible && match.attack && foeRig.current) {
-      foeRig.current.handPosition(attackSide(match.attack), mark.position);
+      foeRig.current[kicking ? 'footPosition' : 'handPosition'](attackSide(match.attack), mark.position);
       mark.scale.setScalar(0.7 + match.foeT * 0.9);
       mark.lookAt(camera.position);
+    }
+
+    const push = recoil.me.update(dt);
+    const fallen = match.phase === 'playerDown' ? 1 : 0;
+    recoil.meFall += (fallen - recoil.meFall) * (1 - Math.exp(-dt / 0.2));
+    const lens = camera as THREE.PerspectiveCamera;
+    const fov = inside ? 66 : 50;
+    if (lens.fov !== fov) {
+      lens.fov = fov;
+      lens.updateProjectionMatrix();
+    }
+    if (inside) {
+      // Los ojos del jugador: se agachan, se inclinan y caen a la lona con él.
+      const { body } = input;
+      const bob = Math.sin(performance.now() / 260) * 0.008;
+      const fall = recoil.meFall;
+      camera.position.set(body.x * 0.42 + body.lean * 0.22, 1.3 * profile.look.height - Math.min(body.crouch, 1.1) * 0.46 + bob - fall * 0.85, 0.86 + push * 0.35 + fall * 0.3);
+      camera.rotation.set(-0.12 + Math.min(body.crouch, 1.1) * 0.2 + push * 0.35 + fall * 0.75, 0, -body.lean * 0.16 + fall * 0.35);
+      shake.apply(camera, dt);
+      return;
     }
 
     // Plano general en la presentación y sobre el hombro durante el combate.
     const wide = match.phase === 'intro' || match.phase === 'rest' || match.phase === 'over' ? 1 : 0;
     recoil.cam += (wide - recoil.cam) * (1 - Math.exp(-dt / 0.5));
     const w = recoil.cam;
-    // Por encima del hombro derecho: el jugador queda a la izquierda y el rival se ve entero.
-    TURN.pos.set(1.75 + w * 0.7 + input.body.x * 0.12, 2.15 - w * 0.28, 2.45 + w * 0.6);
-    TURN.look.set(0.2 - w * 0.2, 0.95 - w * 0.07, -0.6 + w * 0.55);
+    // De tres cuartos por la derecha: se ven los dos cuerpos enteros y se leen las patadas.
+    TURN.pos.set(2.45 + input.body.x * 0.12, 1.85 + w * 0.02, 1.85 + w * 1.2);
+    TURN.look.set(0.1 - w * 0.1, 0.88, -0.12 + w * 0.07);
     camera.position.copy(TURN.pos);
     camera.lookAt(TURN.look);
     shake.apply(camera, dt);
   });
+
+  const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
+  useEffect(() => () => {
+    camera.fov = 50; // el resto de pantallas usan el objetivo normal
+    camera.updateProjectionMatrix();
+  }, [camera]);
 
   return (
     <>
@@ -315,13 +415,12 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           rig.group.position.set(match.foeX * 0.5, recoil.foeFall * 0.12, -0.42 - recoil.foe.update(dt) * 0.35 - recoil.foeFall * 0.4);
           rig.group.rotation.set(-recoil.foe.x * 0.55 - recoil.foeFall * 1.45, 0, 0);
         }} />
-      <Avatar look={profile.look} rotation={Math.PI} position={[0, 0, 0.62]} shadow
-        onFrame={(rig, dt) => {
-          const down = match.phase === 'playerDown';
-          recoil.meFall += ((down ? 1 : 0) - recoil.meFall) * (1 - Math.exp(-dt / 0.2));
-          rig.group.position.set(-0.3 - input.body.x * 0.42, 0, -recoil.me.update(dt) * 0.3);
+      {inside ? <FirstPersonGloves legs /> : <Avatar look={profile.look} rotation={Math.PI} position={[0, 0, 0.62]} shadow
+        onFrame={(rig) => {
+          rig.group.position.set(-0.3 - input.body.x * 0.42, 0, -recoil.me.x * 0.3);
           rig.group.rotation.x = -recoil.me.x * 0.4 - recoil.meFall * 1.4;
-        }} />
+        }} />}
+      <ImpactMesh impact={impact} />
       <mesh ref={warn} visible={false}>
         <ringGeometry args={[0.17, 0.21, 28]} />
         <meshBasicMaterial color="#ffc531" transparent opacity={0.9} depthTest={false} />

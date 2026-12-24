@@ -34,6 +34,21 @@ Sin la app también vale el navegador del móvil: `http://localhost:8080/movil` 
 
 Instala `KhameBox-Movil.apk` y pulsa **Jugar en esta tablet**.
 
+## Combate
+
+| Golpe | Cómo se hace | Daño |
+|---|---|---|
+| Jab, directo | Estirar el brazo al frente | Bajo |
+| Gancho, uppercut | Codo doblado, de lado o de abajo arriba | Medio |
+| Patada frontal, circular | Estirar la pierna al frente o girando la cadera | Alto, pero cansa más |
+
+- **Boxeo o Kickboxing**: se elige en el menú del combate. En kickboxing el rival también patea; en boxeo solo valen los puños.
+- **Primera o tercera persona**: en el menú, en la pausa o con la tecla `C`.
+- **Agacharse** esquiva ganchos y patadas altas, y los puñetazos van al cuerpo por debajo de la guardia.
+- En la **aventura** los enemigos avisan antes de pegar. Esquivar da ventaja al siguiente golpe.
+
+Las patadas necesitan que la cámara vea las piernas.
+
 ## Compilar las apps
 
 ```bash

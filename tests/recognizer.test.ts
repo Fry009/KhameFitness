@@ -86,6 +86,37 @@ describe.each([20, 30, 60])('reconocedor a %i fps', (fps) => {
   });
 });
 
+describe.each([20, 30, 60])('patadas a %i fps', (fps) => {
+  it.each([['L', 'front'], ['R', 'front'], ['L', 'round'], ['R', 'round']] as const)('pierna %s %s', (side, type) => {
+    let ok = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const rig = new Rig(fps, 0.006, seed);
+      rig.run(0.5);
+      rig.anim.kick(side, type);
+      const kicks = rig.run(1.2).filter((m) => m.k === 'kick');
+      if (kicks.length === 1 && kicks[0].k === 'kick' && kicks[0].side === side && kicks[0].type === type) ok++;
+      expect(rig.punches()).toHaveLength(0);
+    }
+    expect(ok).toBeGreaterThanOrEqual(9);
+  });
+  it('rodillas, marcha, carrera y sentadillas no son patadas', () => {
+    const rig = new Rig(fps);
+    for (let i = 0; i < 4; i++) {
+      rig.anim.knee(i % 2 ? 'L' : 'R');
+      rig.run(0.7);
+    }
+    for (const run of [0.4, 1, 0]) {
+      rig.anim.target.run = run;
+      rig.run(2);
+    }
+    rig.anim.target.crouch = 1;
+    rig.run(0.8);
+    rig.anim.target.crouch = 0;
+    rig.run(0.8);
+    expect(rig.moves.filter((m) => m.k === 'kick')).toHaveLength(0);
+  });
+});
+
 describe('calibración', () => {
   it('no calibra agachado ni con una pierna levantada', () => {
     const rig = new Rig();

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { SONGS, songSeconds } from '../../audio/songs';
 import { useStore } from '../../engine/store';
-import { save, updateProfile } from '../../fitness/db';
+import { save, updateProfile, updateSettings } from '../../fitness/db';
 import { ITEMS } from '../../fitness/progress';
 import { WORLDS } from '../../modes/adventure/worlds';
 import { CHAMPIONSHIPS, opponent, OPPONENTS } from '../../modes/boxing/opponents';
@@ -12,12 +12,15 @@ import { useMenuScene } from '../MenuScene';
 import { Btn, Choice, useMenu } from '../nav';
 import { launch } from '../session';
 import { TopBar } from './Home';
+import { VIEWS } from './Profile';
 
 const home = () => go({ id: 'home' });
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+const STYLES = [{ v: true, name: 'Kickboxing' }, { v: false, name: 'Boxeo' }];
+
 export function BoxingMenu() {
-  const { beaten, belts } = useStore(save, (s) => s.profile);
+  const { beaten, belts, settings } = useStore(save, (s) => s.profile);
   const [free, setFree] = useState(false);
   const [foe, setFoe] = useState('paco');
   const [difficulty, setDifficulty] = useState(1);
@@ -30,7 +33,7 @@ export function BoxingMenu() {
   useMenu(free ? () => setFree(false) : home, { key: free });
   return (
     <main className="screen boxing">
-      <TopBar title="Boxeo VS" />
+      <TopBar title={settings.kicks ? 'Kickboxing VS' : 'Boxeo VS'} />
       <section className="vs">
         <h2>{shown.name}</h2>
         <p className="nick">{shown.nick}</p>
@@ -52,11 +55,17 @@ export function BoxingMenu() {
             <Btn first={!next} onClick={() => setFree(true)}>Combate libre</Btn>
             <Btn onClick={home}>Volver</Btn>
           </nav>
+          <section className="panel fight-opts">
+            <Choice label="Cámara" value={settings.view} onChange={(view) => updateSettings({ view })} options={VIEWS} />
+            <Choice label="Estilo" value={settings.kicks} onChange={(kicks) => updateSettings({ kicks })} options={STYLES} />
+          </section>
         </>
       ) : (
         <section className="panel">
           <Choice first label="Rival" value={foe} onChange={setFoe} options={OPPONENTS.map((o) => ({ v: o.id, name: o.name }))} />
           <Choice label="Dificultad" value={difficulty} onChange={setDifficulty} options={[{ v: 0.8, name: 'Fácil' }, { v: 1, name: 'Normal' }, { v: 1.25, name: 'Difícil' }]} />
+          <Choice label="Cámara" value={settings.view} onChange={(view) => updateSettings({ view })} options={VIEWS} />
+          <Choice label="Estilo" value={settings.kicks} onChange={(kicks) => updateSettings({ kicks })} options={STYLES} />
           <Choice label="Asaltos" value={rounds} onChange={setRounds} options={[1, 2, 3, 5].map((v) => ({ v, name: String(v) }))} />
           <nav className="row"><Btn className="main" onClick={() => launch({ mode: 'boxing', foe, rounds, difficulty })}>¡A pelear!</Btn><Btn onClick={() => setFree(false)}>Volver</Btn></nav>
         </section>

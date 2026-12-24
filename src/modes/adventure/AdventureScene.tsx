@@ -7,10 +7,12 @@ import { BACKGROUND, seeded } from '../../audio/songs';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
 import { DebrisMesh, FirstPersonGloves, Instances, Shake, type Placement } from '../../engine/scene';
+import { Impact, ImpactMesh } from '../../engine/impact';
 import { Park, Sky, toy } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
+import { BLOW_NAMES, isKick } from '../blows';
 import type { AdventureRun } from './run';
 import type { Entity, World } from './worlds';
 
@@ -68,7 +70,7 @@ function Creature({ color, scale = 1 }: { color: string; scale?: number }) {
   );
 }
 
-function EntityView({ e, world, wobble }: { e: Entity; world: World; wobble: Map<number, Spring> }) {
+function EntityView({ e, run, world, wobble }: { e: Entity; run: AdventureRun; world: World; wobble: Map<number, Spring> }) {
   const ref = useRef<THREE.Group>(null);
   useFrame(({ clock }, dt) => {
     const g = ref.current!;
@@ -76,8 +78,15 @@ function EntityView({ e, world, wobble }: { e: Entity; world: World; wobble: Map
     if (e.kind === 'enemy') {
       const s = wobble.get(e.id)?.update(Math.min(dt, 0.05)) ?? 0;
       g.position.y = Math.abs(Math.sin(t * 4)) * 0.14;
-      g.rotation.x = -s * 0.5;
-      g.position.z = -e.d - s * 0.3;
+      // Coge impulso hacia atrás y hacia el lado por el que va a pegar; al final se lanza.
+      const w = run.blocker === e ? run.enemyWind : 0;
+      const lunge = w > 0.82 ? (w - 0.82) / 0.18 : 0;
+      const side = run.enemyAttack === 'izquierda' ? -1 : run.enemyAttack === 'derecha' ? 1 : 0;
+      g.rotation.x = -s * 0.5 - w * 0.4 + lunge * 1.1;
+      g.rotation.z = -side * w * 0.45;
+      g.position.x = side * w * 0.5;
+      g.position.y += side ? 0 : w * 0.35;
+      g.position.z = -e.d - s * 0.3 - w * 0.25 + lunge * 0.9;
     }
     g.visible = e.state === 'on' || e.kind === 'beam' || e.kind === 'hurdle' || e.kind === 'wall';
   });
@@ -219,6 +228,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
   const wobble = useMemo(() => new Map<number, Spring>(), []);
   const [near, setNear] = useState<Entity[]>([]);
   const bob = useRef(0);
+  const impact = useMemo(() => new Impact(), []);
 
   useEffect(() => {
     audio.play({ ...BACKGROUND.adventure, id: `adv-${world.id}`, seed: world.seed, root: 42 + (world.seed % 8) });
@@ -234,9 +244,12 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
         case 'clear': audio.fx('rep'); pop('¡Superado!', 'great', 600); break;
         case 'crash': audio.fx('break'); shake.hit(0.7); break;
         case 'strike': {
-          audio.fx('hit', 0.6);
+          audio.fx('hit', isKick(e.blow) ? 0.95 : 0.6);
+          shake.hit(isKick(e.blow) ? 0.22 : 0.08);
+          impact.hit(0, isKick(e.blow) ? 0.85 : 1.1, -e.ent.d + 0.6, isKick(e.blow) ? 1.2 : 0.75);
+          pop(e.counter ? `¡Contra! ${BLOW_NAMES[e.blow]}` : BLOW_NAMES[e.blow], e.counter ? 'great' : 'good', 500);
           const s = wobble.get(e.ent.id) ?? new Spring(150, 9);
-          s.kick(5);
+          s.kick(isKick(e.blow) ? 9 : 5);
           wobble.set(e.ent.id, s);
           break;
         }
@@ -245,13 +258,16 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
           audio.fx('coin');
           shake.hit(0.15);
           debris.burst(0, 0.9, -e.ent.d, 26, 4.2, e.ent.kind === 'enemy' ? world.enemy.color : e.ent.kind === 'chest' ? '#ffc531' : '#c08a4a', 0.2);
-          pop(e.ent.kind === 'chest' ? '¡Tesoro!' : '¡Toma ya!', 'great', 700);
+          pop(e.ent.kind === 'chest' ? '¡Tesoro!' : isKick(e.blow) ? '¡Patadón!' : '¡Toma ya!', 'great', 700);
           break;
+        case 'enemyMiss': audio.fx('whoosh'); pop('¡Esquivado! Contraataca', 'great', 900); break;
         case 'boss': audio.fx('bell'); pop(world.boss.name, 'bad', 2000); say(`¡Cuidado! ${world.boss.name}`, voice); break;
         case 'bossTelegraph': audio.fx('tick'); break;
         case 'bossHit':
           audio.fx('hit', 0.9);
-          recoil.kick(3);
+          recoil.kick(isKick(e.blow) ? 5 : 3);
+          impact.hit(0, 1.3, -world.length - 1.8, isKick(e.blow) ? 1.7 : 1.1);
+          pop(`${BLOW_NAMES[e.blow]} −${Math.max(1, Math.round(e.damage))}`, isKick(e.blow) ? 'great' : 'good', 500);
           debris.burst(0, 1.4, -world.length - 1.9, 6, 3, world.boss.accent, 0.1);
           break;
         case 'bossMiss': audio.fx('block'); break;
@@ -294,10 +310,11 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
       <PathMarks world={world} />
       <Scenery world={world} />
       <Coins run={run} />
-      {near.map((e) => <EntityView key={e.id} e={e} world={world} wobble={wobble} />)}
+      {near.map((e) => <EntityView key={e.id} e={e} run={run} world={world} wobble={wobble} />)}
       <Boss run={run} recoil={recoil} />
       <DebrisMesh debris={debris} />
-      <FirstPersonGloves />
+      <ImpactMesh impact={impact} />
+      <FirstPersonGloves legs />
     </>
   );
 }

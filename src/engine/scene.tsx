@@ -39,7 +39,12 @@ export function AdaptiveQuality() {
   return null;
 }
 
-export const useShadows = () => useStore(save, (s) => s.profile.settings.quality === 'alta');
+/** Las sombras las aguanta un PC; en teles y móviles solo si se pide calidad alta. */
+const roomy = !/Android|TV|Tizen|Web0S|webOS|AFT|iPhone|iPad/i.test(navigator.userAgent);
+export const useShadows = () => useStore(save, (s) => {
+  const { quality } = s.profile.settings;
+  return quality === 'alta' || (quality === 'auto' && roomy);
+});
 
 const dummy = new THREE.Object3D();
 const color = new THREE.Color();
@@ -111,29 +116,49 @@ export class Shake {
   }
 }
 
-/** Guantes en primera persona, colocados según las manos reales del jugador. */
-export function FirstPersonGloves({ tint }: { tint?: Record<Hand, string> }) {
+/** Brazos en primera persona según las manos reales del jugador; con `legs`, también las patadas. */
+export function FirstPersonGloves({ tint, legs }: { tint?: Record<Hand, string>; legs?: boolean }) {
   const template = useFighter();
   const camera = useThree((s) => s.camera);
-  const colors = useStore(save, (s) => s.profile.look.gloves);
+  const look = useStore(save, (s) => s.profile.look);
   const hands = useMemo(() => {
-    const make = (hand: Hand) => {
-      const g = template.getObjectByName('glove')!.clone(true);
+    const part = (name: string, gloves?: string) => {
+      const g = template.getObjectByName(name)!.clone(true);
+      g.position.set(0, 0, 0);
       g.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh) return;
         const src = m.material as THREE.MeshStandardMaterial;
-        m.material = new THREE.MeshPhongMaterial({
-          color: src.name === 'gloves' ? tint?.[hand] ?? colors : src.color, shininess: 60, specular: 0x444444,
-        });
+        const own = { gloves: gloves ?? look.gloves, skin: look.skin, shirt: look.shirt, shorts: look.shorts }[src.name];
+        m.material = new THREE.MeshPhongMaterial({ color: own ?? src.color, shininess: 60, specular: 0x444444 });
       });
-      return { g, pos: new THREE.Vector3(), pulse: 0, hand };
+      return g;
+    };
+    const make = (hand: Hand) => {
+      const g = part('glove', tint?.[hand]);
+      // El antebrazo cuelga del guante: así se ve un brazo y no una mano flotando.
+      const arm = part('foreArm');
+      arm.position.y = -0.19;
+      g.add(arm);
+      const leg = new THREE.Group();
+      const shin = part('shin');
+      const shoe = part('shoe');
+      shoe.position.y = 0.32;
+      shoe.rotation.z = Math.PI; // la suela mira al rival y la punta hacia arriba
+      leg.add(shin, shoe);
+      leg.visible = false;
+      return { g, leg, pos: new THREE.Vector3(), pulse: 0, kick: 0, round: false, hand };
     };
     return [make('L'), make('R')];
-  }, [template, colors, tint]);
+  }, [template, look, tint]);
 
   useEffect(() => input.onMove((m) => {
     if (m.k === 'punch') hands[m.hand === 'L' ? 0 : 1].pulse = 1;
+    else if (m.k === 'kick') {
+      const h = hands[m.side === 'L' ? 0 : 1];
+      h.kick = 1;
+      h.round = m.type === 'round';
+    }
   }), [hands]);
 
   useFrame((_, raw) => {
@@ -153,12 +178,22 @@ export function FirstPersonGloves({ tint }: { tint?: Record<Hand, string> }) {
       h.g.position.lerp(h.pos, 1 - Math.exp(-dt / 0.03));
       h.g.rotation.set(-1.15 - reach * 0.4, 0, side * -0.25);
       h.g.scale.set(h.hand === 'L' ? -0.8 : 0.8, 0.8, 0.8);
+      h.kick = Math.max(0, h.kick - dt / 0.45);
+      h.leg.visible = !!legs && h.kick > 0;
+      if (h.leg.visible) {
+        const out = Math.sin(Math.PI * h.kick);
+        const sweep = h.round ? side * (h.kick - 0.45) * 1.3 : 0;
+        h.leg.position.set(side * 0.12 + sweep, -0.95 + out * 0.42, -0.4 - out * 0.35);
+        h.leg.rotation.set(-0.5 - out * 0.75, 0, h.round ? side * (0.5 - h.kick) * 0.9 : 0);
+        h.leg.scale.setScalar(1.25);
+      }
     });
   });
   return (
     // Cuelgan de la cámara para no quedarse un fotograma atrás al correr.
     <primitive object={camera}>
       {hands.map((h) => <primitive key={h.hand} object={h.g} />)}
+      {hands.map((h) => <primitive key={`leg${h.hand}`} object={h.leg} />)}
     </primitive>
   );
 }

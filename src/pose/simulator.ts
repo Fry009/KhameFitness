@@ -1,7 +1,9 @@
-import { clamp, lerp, type Hand, type PunchType } from './types';
+import { clamp, lerp, type Hand, type KickType, type PunchType } from './types';
 import { restState, synthPose, type SynthState } from './synth';
 
 const PUNCH_SECONDS: Record<PunchType, number> = { jab: 0.34, cross: 0.4, hook: 0.46, uppercut: 0.46 };
+
+const KICK_SECONDS: Record<KickType, number> = { front: 0.7, round: 0.8 };
 
 /** Anima un cuerpo paramétrico en el tiempo a partir de órdenes de alto nivel. */
 export class BodyAnimator {
@@ -27,6 +29,13 @@ export class BodyAnimator {
     this.state[hand === 'L' ? 'punchL' : 'punchR'] = { type, p: 0 };
   }
 
+  kick(side: Hand, type: KickType, speed = 1) {
+    const { state: s } = this;
+    if (s.kickL || s.kickR) return; // siempre queda un pie en el suelo
+    this.punchSpeed[side] = speed;
+    s[side === 'L' ? 'kickL' : 'kickR'] = { type, p: 0 };
+  }
+
   knee(side: Hand) {
     this.kneeHold[side] = 0.4;
   }
@@ -37,7 +46,6 @@ export class BodyAnimator {
     s.x = lerp(s.x, g.x, k);
     s.lean = lerp(s.lean, g.lean, k);
     s.crouch = lerp(s.crouch, g.crouch, k);
-    s.bend = lerp(s.bend, g.bend, k);
     s.armsUp = lerp(s.armsUp, g.armsUp, k);
     s.armsOut = lerp(s.armsOut, g.armsOut, k);
     s.guard = g.guard;
@@ -51,6 +59,19 @@ export class BodyAnimator {
       twist += (hand === 'L' ? -1 : 1) * 0.3 * Math.sin(Math.PI * clamp(a.p));
       if (a.p >= 1) s[key] = null;
     }
+    let back = 0;
+    for (const side of ['L', 'R'] as Hand[]) {
+      const key = side === 'L' ? 'kickL' : 'kickR';
+      const a = s[key];
+      if (!a) continue;
+      a.p += (dt / KICK_SECONDS[a.type]) * this.punchSpeed[side];
+      const w = Math.sin(Math.PI * clamp(a.p));
+      // El tronco se echa atrás para equilibrar; en la circular además gira la cadera.
+      back = -0.16 * w;
+      if (a.type === 'round') twist += (side === 'L' ? -1 : 1) * 0.55 * w;
+      if (a.p >= 1) s[key] = null;
+    }
+    s.bend = lerp(s.bend, g.bend + back, k);
     s.twist = lerp(s.twist, twist, 1 - Math.exp(-dt / 0.05));
     if (this.queue.length) {
       const q = this.queue[0];

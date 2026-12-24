@@ -72,6 +72,7 @@ export function ProgressScreen() {
           <div className="week">{days.map((d) => <div key={d.key}><b>{d.min || ''}</b><i style={{ height: `${(d.min / max) * 100}%` }} /><span>{d.name}</span></div>)}</div>
           <dl className="facts">
             <div><dt>Golpes</dt><dd>{totalPunches(t).toLocaleString('es')}</dd></div>
+            <div><dt>Patadas</dt><dd>{t.kicks.toLocaleString('es')}</dd></div>
             <div><dt>Kcal estimadas</dt><dd>{Math.round(t.calories).toLocaleString('es')}</dd></div>
             <div><dt>Horas activas</dt><dd>{(t.activeSeconds / 3600).toLocaleString('es', { maximumFractionDigits: 1 })}</dd></div>
             <div><dt>Sentadillas</dt><dd>{t.squats}</dd></div>
@@ -109,6 +110,8 @@ export function ProgressScreen() {
 const yes = [{ v: true, name: 'Sí' }, { v: false, name: 'No' }];
 const pct = [0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => ({ v, name: v ? `${v * 100} %` : 'Silencio' }));
 
+export const VIEWS = [{ v: 'third' as const, name: 'Tercera persona' }, { v: 'first' as const, name: 'Primera persona' }];
+
 export function SettingsScreen() {
   const s = useStore(save, (x) => x.profile.settings);
   const goals = useStore(save, (x) => x.profile.goals);
@@ -141,6 +144,7 @@ export function SettingsScreen() {
           <Choice label="Retardo en el modo rítmico" hint="Súbelo si tus golpes cuentan tarde" value={s.delayMs} options={[0, 50, 90, 130, 170, 210, 260].map((v) => ({ v, name: `${v} ms` }))} onChange={(delayMs) => set({ delayMs })} />
           {phone && <Btn onClick={() => { recalibrate(); go({ id: 'tutorial' }); }}>Calibrar la cámara</Btn>}
           <h2>Imagen y sonido</h2>
+          <Choice label="Cámara del boxeo" value={s.view} options={VIEWS} onChange={(view) => set({ view })} />
           <Choice label="Efectos luminosos" value={s.lights} options={yes} onChange={(lights) => set({ lights })} />
           <Choice label="Sacudida de cámara" value={s.shake} options={yes} onChange={(shake) => set({ shake })} />
           <Choice label="Calidad gráfica" value={s.quality} options={(['auto', 'baja', 'alta'] as const).map((v) => ({ v, name: cap(v) }))} onChange={(quality) => set({ quality })} />

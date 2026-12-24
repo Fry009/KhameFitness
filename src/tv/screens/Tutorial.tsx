@@ -19,6 +19,7 @@ const STEPS: Step[] = [
   { title: 'Esquiva a los lados', text: 'Da un paso o inclínate a un lado y vuelve al centro.', demo: 'esquivas', need: 2, test: (m) => m.k === 'dodge' },
   { title: 'Haz una sentadilla', text: 'Cadera atrás y espalda recta. También sirve para agacharte.', demo: 'sentadillas', need: 2, test: (m) => m.k === 'squat' },
   { title: 'Sube las rodillas', text: 'Una y otra, a la altura de la cadera.', demo: 'rodillas', need: 3, legs: true, test: (m) => m.k === 'knee' },
+  { title: 'Da una patada', text: 'Sube la rodilla y estira la pierna: al frente o girando la cadera. Hazlo con espacio.', demo: 'rodillas', need: 2, legs: true, test: (m) => m.k === 'kick' },
   { title: 'Marcha en el sitio', text: 'Así se avanza en la aventura. Corre para ir más rápido.', demo: 'marcha', need: 8, legs: true, test: (m) => m.k === 'step' },
   { title: 'Levanta los dos brazos', text: 'En los menús, este gesto es «volver». Golpear es «aceptar».', demo: 'brazos', need: 2, test: (m) => m.k === 'armsUp' },
 ];

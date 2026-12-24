@@ -44,6 +44,7 @@ export async function loadSave() {
       settings: { ...base.settings, ...stored?.settings },
       look: { ...base.look, ...stored?.look },
       goals: { ...base.goals, ...stored?.goals },
+      totals: { ...base.totals, ...stored?.totals },
     };
     save.set({ ready: true, profile, history });
   } catch {

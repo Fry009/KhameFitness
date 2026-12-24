@@ -1,11 +1,14 @@
 export type Hand = 'L' | 'R';
 export type PunchType = 'jab' | 'cross' | 'hook' | 'uppercut';
+/** Patada frontal (empuje hacia delante) o circular (barre de lado). */
+export type KickType = 'front' | 'round';
 export type Guard = 'none' | 'low' | 'high';
 export type FormHint = 'squat-bend' | 'squat-shallow' | 'guard-drop' | 'short-punch';
 
 /** Movimientos discretos. Izquierda/derecha son siempre las del jugador. */
 export type Move =
   | { k: 'punch'; hand: Hand; type: PunchType; speed: number; power: number; reach: number }
+  | { k: 'kick'; side: Hand; type: KickType; speed: number; power: number }
   | { k: 'dodge'; dir: -1 | 1 }
   | { k: 'squat'; depth: number }
   | { k: 'knee'; side: Hand }
@@ -14,6 +17,7 @@ export type Move =
   | { k: 'form'; hint: FormHint };
 
 export type PunchMove = Extract<Move, { k: 'punch' }>;
+export type KickMove = Extract<Move, { k: 'kick' }>;
 
 /** Estado corporal continuo. */
 export interface BodyState {

@@ -128,3 +128,7 @@
   .worlds { grid-template-columns: 1fr 1fr; } .frame { top: auto; bottom: 7rem; right: 2rem; height: 52%; max-width: none; } .vs { bottom: 8rem; right: 2rem; }
   .gym-card { left: 2rem; right: 2rem; width: auto; } .combo-seq { right: 2rem; } .fight-top, .beat-top, .adv-top { left: 1.6rem; right: 1.6rem; } .cue { font-size: 2.2rem; bottom: 10rem; }
 }
+.hurt-flash { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(229, 40, 45, .7) 105%); opacity: 0; animation: hurt .55s ease-out; }
+@keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }
+.hud.boxing .cue { bottom: auto; top: 7rem; font-size: 2.2rem; }
+.fight-opts { margin-top: 1rem; }

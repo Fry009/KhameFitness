@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { SONGS } from '../audio/songs';
 import { input } from '../engine/input';
 import { useStore, useTick } from '../engine/store';
-import { save } from '../fitness/db';
+import { save, updateSettings } from '../fitness/db';
 import { totalPunches } from '../fitness/types';
 import { AdventureScene } from '../modes/adventure/AdventureScene';
 import { AdventureRun, gearOf } from '../modes/adventure/run';
@@ -58,12 +58,13 @@ export function Play({ spec }: { spec: PlaySpec }) {
       {spec.mode === 'gym' && <Gym spec={spec} />}
       {spec.mode === 'adventure' && <Adventure spec={spec} />}
       {!paused && <button type="button" className="touch-pause" aria-label="Pausa" onClick={() => setPaused(true)} />}
-      {paused && <PauseMenu exit={() => go({ id: spec.mode })} />}
+      {paused && <PauseMenu boxing={spec.mode === 'boxing'} exit={() => go({ id: spec.mode })} />}
     </main>
   );
 }
 
-function PauseMenu({ exit }: { exit: () => void }) {
+function PauseMenu({ exit, boxing }: { exit: () => void; boxing: boolean }) {
+  const view = useStore(save, (s) => s.profile.settings.view);
   const lost = useStore(pause, (s) => s.reason === 'lost');
   const phone = useStore(app, (s) => s.phone);
   useMenu(() => setPaused(false), { gestures: false });
@@ -74,6 +75,7 @@ function PauseMenu({ exit }: { exit: () => void }) {
         <p>{lost ? (phone ? 'Vuelve al centro del encuadre y seguimos.' : 'Comprueba que sigue encendido y en la misma red.') : 'Bebe agua y respira.'}</p>
         <nav className="col">
           <Btn first className="main" onClick={() => setPaused(false)}>Seguir</Btn>
+          {boxing && <Btn onClick={() => updateSettings({ view: view === 'first' ? 'third' : 'first' })}>Ver en {view === 'first' ? 'tercera' : 'primera'} persona</Btn>}
           {phone && <Btn onClick={recalibrate}>Volver a calibrar</Btn>}
           <Btn onClick={exit}>Salir sin guardar</Btn>
         </nav>
@@ -84,17 +86,18 @@ function PauseMenu({ exit }: { exit: () => void }) {
 
 function Fit({ session }: { session: Session }) {
   const { counters: c, seconds } = session.tracker;
-  return <div className="fit"><span>{clock(seconds)}</span><span>{Math.round(c.calories)} kcal</span><span>{totalPunches(c)} golpes</span></div>;
+  return <div className="fit"><span>{clock(seconds)}</span><span>{Math.round(c.calories)} kcal</span><span>{totalPunches(c) + c.kicks} golpes</span></div>;
 }
 const Bar = ({ v, className = '' }: { v: number; className?: string }) => <i className={`bar ${className}`}><b style={{ transform: `scaleX(${Math.max(0, Math.min(1, v))})` }} /></i>;
 
-const DEFENSE = { jab: 'Guardia alta', hook: 'Agáchate', upper: 'A un lado', body: 'Guardia baja' };
+const DEFENSE = { jab: 'Guardia alta', hook: 'Agáchate', upper: 'A un lado', body: 'Guardia baja', front: '¡Patada! Guardia baja', high: '¡Patada alta! Agáchate' };
 
 function Boxing({ spec }: { spec: Of<'boxing'> }) {
   const { profile } = save.get();
   const s = profile.settings;
   const [match] = useState(() => new Match(opponent(spec.foe), {
     rounds: spec.rounds, roundSeconds: s.roundSeconds, restSeconds: s.restSeconds,
+    kicks: s.kicks,
     difficulty: spec.difficulty * { suave: 0.88, media: 1, alta: 1.1 }[s.intensity],
   }));
   const session = useSession('boxing', spec);
@@ -120,12 +123,13 @@ function Boxing({ spec }: { spec: Of<'boxing'> }) {
   const kind = m.attack && m.foe === 'telegraph' ? attackKind(m.attack) : null;
   return (
     <>
+      {m.hurts > 0 && m.phase !== 'over' && <i key={m.hurts} className="hurt-flash" />}
       <div className="fight-top">
         <div className="fighter me"><strong>{profile.name}</strong><Bar v={m.health / 100} className="hp" /><Bar v={m.stamina / 100} className="st" /></div>
         <div className="clock"><b>{clock(m.phase === 'rest' ? m.timer : m.clock)}</b><span>{m.phase === 'rest' ? 'Descanso' : `Asalto ${m.round} de ${m.opt.rounds}`}</span></div>
         <div className="fighter foe"><strong>{m.foeDef.name}</strong><Bar v={m.foeHealth / m.foeDef.health} className="hp" /><Bar v={m.foeStamina / 100} className="st" /></div>
       </div>
-      {kind && <div className="cue">{DEFENSE[kind]}{kind === 'hook' && <small>o esquiva a tu {attackSide(m.attack!) === 'L' ? 'izquierda' : 'derecha'}</small>}</div>}
+      {kind && <div className="cue">{DEFENSE[kind]}{(kind === 'hook' || kind === 'high') && <small>o esquiva a tu {attackSide(m.attack!) === 'L' ? 'izquierda' : 'derecha'}</small>}</div>}
       {m.phase === 'intro' && <div className="big"><h2>{m.foeDef.name}</h2><p>«{m.foeDef.intro}»</p></div>}
       {m.phase === 'rest' && <div className="big"><h2>Respira</h2><p>Levanta los brazos para seguir ya.</p></div>}
       {m.phase === 'foeDown' && <div className="big"><h2>{m.count || ''}</h2></div>}
@@ -214,6 +218,7 @@ function Gym({ spec }: { spec: Of<'gym'> }) {
   );
 }
 
+const ENEMY_CUE = { alto: 'Agáchate', izquierda: 'A la derecha', derecha: 'A la izquierda' };
 const BOSS_CUE = { barrido: 'Agáchate', izquierda: 'A la derecha', derecha: 'A la izquierda', proyectil: 'Guardia alta' };
 
 function Adventure({ spec }: { spec: Of<'adventure'> }) {
@@ -232,7 +237,9 @@ function Adventure({ spec }: { spec: Of<'adventure'> }) {
   const near = next && next.d - run.d < 8 ? next : null;
   let cue = '';
   if (run.phase === 'boss') cue = run.bossState === 'telegraph' ? BOSS_CUE[run.bossAttack] : run.bossState === 'open' ? '¡Golpea!' : '';
-  else if (near) cue = { beam: 'Agáchate', hurdle: '¡Rodilla arriba!', wall: near.lane > 0 ? 'A la derecha' : 'A la izquierda', crate: '¡Rómpela!', enemy: '¡Golpea!', chest: '¡Ábrelo a golpes!', coin: '' }[near.kind];
+  else if (run.enemyWind > 0) cue = ENEMY_CUE[run.enemyAttack];
+  else if (run.countering) cue = '¡Golpea ya!';
+  else if (near) cue = { beam: 'Agáchate', hurdle: '¡Rodilla arriba!', wall: near.lane > 0 ? 'A la derecha' : 'A la izquierda', crate: '¡Rómpela! La patada vale doble', enemy: '¡Golpea o patea!', chest: '¡Ábrelo a golpes!', coin: '' }[near.kind];
   else if (run.phase === 'run' && run.speed < 0.4) cue = 'Corre en el sitio';
   return (
     <>

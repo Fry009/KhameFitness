@@ -1,6 +1,6 @@
 import type { NavAction } from '../net/protocol';
 import { BodyAnimator } from '../pose/simulator';
-import { neutralBody, type Hand, type PunchType } from '../pose/types';
+import { neutralBody, type Hand, type KickType, type PunchType } from '../pose/types';
 import { input } from './input';
 
 const PUNCHES: Record<string, [Hand, PunchType]> = {
@@ -8,6 +8,7 @@ const PUNCHES: Record<string, [Hand, PunchType]> = {
   KeyU: ['L', 'hook'], KeyI: ['R', 'hook'],
   KeyN: ['L', 'uppercut'], KeyM: ['R', 'uppercut'],
 };
+const KICKS: Record<string, [Hand, KickType]> = { KeyZ: ['L', 'front'], KeyX: ['R', 'front'], KeyF: ['L', 'round'], KeyG: ['R', 'round'] };
 const NAV: Record<string, NavAction> = {
   ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
   Enter: 'ok', NumpadEnter: 'ok', Escape: 'back', Backspace: 'back', KeyP: 'pause',
@@ -19,6 +20,9 @@ export const KEY_HELP: [string, string][] = [
   ['J / K', 'Jab izquierdo / directo derecho'],
   ['U / I', 'Gancho izquierdo / derecho'],
   ['N / M', 'Uppercut izquierdo / derecho'],
+  ['Z / X', 'Patada frontal izquierda / derecha'],
+  ['F / G', 'Patada circular izquierda / derecha'],
+  ['C', 'Cambiar de cámara en el boxeo'],
   ['Espacio / H', 'Guardia alta / baja'],
   ['A / D', 'Desplazarse a los lados'],
   ['S', 'Agacharse (sentadilla)'],
@@ -53,7 +57,8 @@ export function startKeyboard(): () => void {
     if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
     held.add(e.code);
     const punch = PUNCHES[e.code];
-    const game = punch || ['KeyA', 'KeyD', 'KeyS', 'KeyW', 'KeyQ', 'KeyE', 'KeyR', 'KeyH', 'Space'].includes(e.code);
+    const kick = KICKS[e.code];
+    const game = punch || kick || ['KeyA', 'KeyD', 'KeyS', 'KeyW', 'KeyQ', 'KeyE', 'KeyR', 'KeyH', 'Space'].includes(e.code);
     if (!game) return;
     if (e.code === 'Space') e.preventDefault();
     active = true;
@@ -64,6 +69,12 @@ export function startKeyboard(): () => void {
         () => input.emit({ k: 'punch', hand: punch[0], type: punch[1], speed: 3 + power * 3, power, reach: 0.95 }),
         90,
       );
+    }
+    if (kick) {
+      if (anim.state.kickL || anim.state.kickR) return;
+      anim.kick(...kick);
+      const power = 0.55 + Math.random() * 0.3;
+      window.setTimeout(() => input.emit({ k: 'kick', side: kick[0], type: kick[1], speed: 4 + power * 3, power }), 160);
     }
     if (e.code === 'KeyQ' || e.code === 'KeyE') {
       const side = e.code === 'KeyQ' ? 'L' : 'R';

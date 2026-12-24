@@ -29,6 +29,21 @@ class Arm {
   }
 }
 
+/** Una pierna en el aire: se espera al punto más alto para saber qué patada es. */
+class Leg {
+  last: { t: number; x: number; y: number; z: number } | null = null;
+  armed = true;
+  out = 0;
+  peak = 0;
+  high = 0;
+  since = 0;
+  constructor(readonly side: Hand) {}
+  clear() {
+    this.last = null;
+    this.out = this.peak = this.high = this.since = 0;
+  }
+}
+
 export interface RecognizerConfig {
   stance: 'orthodox' | 'southpaw';
   /** 0.6 (exigente) .. 1.6 (muy sensible) */
@@ -47,6 +62,7 @@ export class Recognizer {
   private worldFilter = new LandmarkFilter(1.5, 3, MIN_VIS);
   private imageFilter = new LandmarkFilter(2, 12, 0.3);
   private arms = [new Arm('L'), new Arm('R')];
+  private legs = [new Leg('L'), new Leg('R')];
   private out: Move[] = [];
   private lastT = 0;
   private dodgeDir: -1 | 0 | 1 = 0;
@@ -65,6 +81,7 @@ export class Recognizer {
     this.worldFilter.reset();
     this.imageFilter.reset();
     this.arms.forEach((a) => a.clear());
+    this.legs.forEach((l) => l.clear());
     this.squat = null;
     this.dodgeDir = 0;
     this.stepTimes = [];
@@ -74,7 +91,10 @@ export class Recognizer {
     this.out = [];
     const dt = (raw.t - this.lastT) / 1000;
     if (dt <= 0) return this.out;
-    if (dt > 0.3) this.arms.forEach((a) => a.clear());
+    if (dt > 0.3) {
+      this.arms.forEach((a) => a.clear());
+      this.legs.forEach((l) => l.clear());
+    }
     this.lastT = raw.t;
     const flat = level(raw, this.cal.roll, this.cal.pitch);
     const f: PoseFrame = {
@@ -87,7 +107,10 @@ export class Recognizer {
     if (core.some((i) => raw.world[i * 4 + 3] < MIN_VIS)) return this.out;
 
     this.updateBody(f, Math.min(dt, 0.1));
-    if (this.cal.legs) this.updateLegs(f);
+    if (this.cal.legs) {
+      this.updateLegs(f);
+      this.updateKicks(f);
+    }
     this.updateHands(f);
     for (const arm of this.arms) this.updateArm(arm, f);
     return this.out;
@@ -186,6 +209,57 @@ export class Recognizer {
     const target = body.cadence < 0.9 ? 0 : clamp(0.25 + (body.cadence - 0.9) * 0.36, 0, 1);
     body.run = lerp(body.run, target, 0.12);
     if (body.run < 0.02) body.run = 0;
+  }
+
+  /**
+   * Patada: un pie sube mucho más que el otro con la rodilla estirada. Al levantar solo la rodilla la
+   * espinilla cuelga, y al correr el pie se va hacia atrás: ninguna de las dos cuenta. Se apoya en la
+   * altura y el movimiento lateral, que una sola cámara mide mejor que la profundidad.
+   */
+  private updateKicks(f: PoseFrame) {
+    const length = this.cal.thigh * 2;
+    const raise = (o: number) => 1 - (this.p(f, LM.ankleL + o)[1] - this.p(f, LM.hipL + o)[1]) / length;
+    const running = this.body.run > 0.3;
+    for (const leg of this.legs) {
+      const o = leg.side === 'L' ? 0 : 1;
+      const joints = [LM.hipL + o, LM.kneeL + o, LM.ankleL + o];
+      if (joints.some((i) => f.world[i * 4 + 3] < 0.4)) {
+        leg.clear();
+        continue;
+      }
+      const [hip, knee, ankle] = joints.map((i) => this.p(f, i));
+      const up = raise(o);
+      const { last } = leg;
+      const here = { t: f.t, x: ankle[0] - hip[0], y: ankle[1] - hip[1], z: ankle[2] - hip[2] };
+      leg.last = here;
+      if (up < 0.2) {
+        leg.out = leg.peak = leg.high = leg.since = 0;
+        leg.armed = true;
+        continue;
+      }
+      if (last) {
+        const v = Math.hypot(here.x - last.x, here.y - last.y, here.z - last.z) / ((f.t - last.t) / 1000);
+        if (v < MAX_SPEED * 1.3) leg.peak = Math.max(leg.peak, v);
+      }
+      // Hacia fuera: a la izquierda del cuerpo con la pierna izquierda, y al revés.
+      leg.out = Math.max(leg.out, (leg.side === 'L' ? here.x : -here.x) / length);
+      if (!leg.armed) continue;
+      const other = f.world[(LM.ankleL + 1 - o) * 4 + 3] > 0.4 ? raise(1 - o) : 0;
+      const hanging = (ankle[1] - knee[1]) / this.cal.thigh;
+      const behind = here.z / length > 0.12;
+      const need = (running ? 0.75 : 0.5) / Math.sqrt(this.config.sensitivity);
+      const kicking = up > need && up - other > 0.35 && hanging < 0.6 && !behind && leg.peak > 2 / this.config.sensitivity;
+      if (!kicking) continue;
+      leg.since ||= f.t;
+      const rising = up > leg.high + 0.02;
+      leg.high = Math.max(leg.high, up);
+      if (rising && f.t - leg.since < 130) continue;
+      leg.armed = false;
+      this.out.push({
+        k: 'kick', side: leg.side, type: leg.out > 0.36 ? 'round' : 'front', speed: leg.peak,
+        power: clamp((leg.peak - 1.5) / 7 + (leg.high - 0.5) * 0.5, 0.2, 1),
+      });
+    }
   }
 
   private elbowAngle(f: PoseFrame, hand: Hand) {

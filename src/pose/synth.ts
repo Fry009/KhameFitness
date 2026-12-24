@@ -1,11 +1,12 @@
 // Cuerpo paramétrico: genera los 33 puntos de MediaPipe a partir de un estado sencillo.
 // Lo usan el modo teclado, los rivales, el entrenador y las pruebas del reconocedor, de modo que
 // todos los personajes se animan por el mismo camino que un jugador real.
-import { LM, clamp, lerp, type Hand, type PunchType } from './types';
+import { LM, clamp, lerp, type Hand, type KickType, type PunchType } from './types';
 
 type V3 = [number, number, number];
 
 export interface PunchAnim { type: PunchType; p: number }
+export interface KickAnim { type: KickType; p: number }
 
 export interface SynthState {
   /** Metros, + hacia la derecha del personaje. */
@@ -24,13 +25,15 @@ export interface SynthState {
   armsOut: number;
   punchL: PunchAnim | null;
   punchR: PunchAnim | null;
+  kickL: KickAnim | null;
+  kickR: KickAnim | null;
   /** Desplazamiento extra de la muñeca al correr. */
   swing: number;
 }
 
 export const restState = (): SynthState => ({
   x: 0, lean: 0, crouch: 0, bend: 0, twist: 0, kneeL: 0, kneeR: 0, guard: 'high',
-  armsUp: 0, armsOut: 0, punchL: null, punchR: null, swing: 0,
+  armsUp: 0, armsOut: 0, punchL: null, punchR: null, kickL: null, kickR: null, swing: 0,
 });
 
 const SHOULDER = 0.18, HIP = 0.1, TORSO = 0.5, UPPER = 0.28, FORE = 0.26, THIGH = 0.42, SHIN = 0.42;
@@ -58,6 +61,21 @@ function wrist(base: V3, punch: PunchAnim | null): V3 {
   if (p < 0.25) return mix(base, keys[0], ease(p / 0.25));
   if (p < 0.55) return mix(keys[0], keys[1], ease((p - 0.25) / 0.3));
   return mix(keys[1], base, ease((p - 0.55) / 0.45));
+}
+
+// Posición del tobillo respecto a la cadera, con los mismos ejes: recoger la rodilla y extender.
+const FOOT_REST: V3 = [-0.05, -(THIGH + SHIN), 0];
+const KICKS: Record<KickType, V3[]> = {
+  front: [[0, -0.42, 0.3], [0.04, 0.02, 0.8]],
+  round: [[-0.55, -0.4, 0.12], [0.2, 0.12, 0.78]],
+};
+function kickFoot(k: KickAnim): V3 {
+  const [chamber, hit] = KICKS[k.type];
+  const { p } = k;
+  if (p < 0.3) return mix(FOOT_REST, chamber, ease(p / 0.3));
+  if (p < 0.52) return mix(chamber, hit, ease((p - 0.3) / 0.22));
+  if (p < 0.75) return mix(hit, chamber, ease((p - 0.52) / 0.23));
+  return mix(chamber, FOOT_REST, ease((p - 0.75) / 0.25));
 }
 
 /** Articulación intermedia de una cadena de dos huesos; `pole` indica hacia dónde se dobla. */
@@ -124,7 +142,13 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
     const foot: V3 = [k * (HIP + 0.05), -(THIGH + SHIN) + drop, 0];
     let knee: V3;
     let ankle: V3;
-    if (lift > 0.01) {
+    const kick = hand === 'L' ? s.kickL : s.kickR;
+    if (kick) {
+      const f = kickFoot(kick);
+      const leg = joint(hip, at(hip, turn([-k * f[0], f[1], f[2]])), THIGH, SHIN, [k * (kick.type === 'round' ? 0.7 : 0.1), 0.8, 0.7]);
+      knee = leg.mid;
+      ankle = leg.end;
+    } else if (lift > 0.01) {
       const a = lift * 1.65;
       knee = [k * HIP, -Math.cos(a) * THIGH, Math.sin(a) * THIGH];
       ankle = at(knee, [0, -SHIN * Math.cos(a * 0.25), -SHIN * Math.sin(a * 0.25)]);

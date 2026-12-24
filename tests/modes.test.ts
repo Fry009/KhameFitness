@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { seeded, SONGS } from '../src/audio/songs';
 import { defaultProfile, applyWorkout, goalProgress, levelOf, streak, xpForLevel } from '../src/fitness/progress';
 import { FitnessTracker } from '../src/fitness/tracker';
-import { AdventureRun, bossSafe, gearOf } from '../src/modes/adventure/run';
+import { AdventureRun, bossSafe, enemySafe, gearOf } from '../src/modes/adventure/run';
 import { WORLDS } from '../src/modes/adventure/worlds';
 import { defended, Match } from '../src/modes/boxing/match';
 import { OPPONENTS } from '../src/modes/boxing/opponents';
@@ -15,9 +15,9 @@ import { neutralBody, type BodyState, type PunchMove, type PunchType } from '../
 const punch = (hand: 'L' | 'R', type: PunchType = 'jab', power = 0.6): PunchMove => ({ k: 'punch', hand, type, power, speed: 5, reach: 1 });
 const DT = 1 / 60;
 
-function fight(foe: number, skill: { rate: number; defend: number }, seed: number, difficulty = 1) {
+function fight(foe: number, skill: { rate: number; defend: number }, seed: number, difficulty = 1, kicks = false) {
   const rand = seeded(seed);
-  const m = new Match(OPPONENTS[foe], { rounds: 3, roundSeconds: 60, restSeconds: 5, difficulty, rand });
+  const m = new Match(OPPONENTS[foe], { rounds: 3, roundSeconds: 60, restSeconds: 5, difficulty, rand, kicks });
   const body = neutralBody();
   const types: PunchType[] = ['jab', 'cross', 'hook', 'uppercut'];
   let react = false;
@@ -26,8 +26,10 @@ function fight(foe: number, skill: { rate: number; defend: number }, seed: numbe
     m.update(DT, body);
     for (const e of m.drain()) if (e.e === 'telegraph') react = rand() < skill.defend;
     const threat = m.foe === 'telegraph' || m.foe === 'strike';
-    body.guard = threat && react ? (m.attack?.startsWith('body') ? 'low' : 'high') : 'none';
-    if (body.guard === 'none' && rand() < skill.rate * DT) m.punch(punch(rand() < 0.5 ? 'L' : 'R', types[Math.floor(rand() * 4)]), body);
+    body.guard = threat && react ? (/^(body|front)/.test(m.attack ?? '') ? 'low' : 'high') : 'none';
+    if (body.guard !== 'none' || rand() >= skill.rate * DT) continue;
+    if (kicks && rand() < 0.2) m.kick({ k: 'kick', side: 'R', type: rand() < 0.5 ? 'front' : 'round', speed: 6, power: 0.6 }, body);
+    else m.punch(punch(rand() < 0.5 ? 'L' : 'R', types[Math.floor(rand() * 4)]), body);
   }
   return m;
 }
@@ -65,6 +67,38 @@ describe('boxeo', () => {
     expect(defended('bodyR', b({ guard: 'high' }))).toBeNull();
     expect(defended('bodyR', b({ guard: 'low' }))).toBe('guard');
     expect(defended('jabL', b({}))).toBeNull();
+  });
+  it('con patadas el combate sigue equilibrado', () => {
+    const wins = (foe: number, skill: { rate: number; defend: number }) =>
+      Array.from({ length: 30 }, (_, i) => fight(foe, skill, (i + 1) * 991, 1, true)).filter((m) => m.winner === 'player').length / 30;
+    expect(wins(0, { rate: 1, defend: 0.3 })).toBeGreaterThan(0.8);
+    expect(wins(8, { rate: 1, defend: 0.2 })).toBeLessThan(0.35);
+    expect(wins(8, { rate: 1.9, defend: 0.85 })).toBeGreaterThan(0.6);
+  });
+  it('patadas: la alta se esquiva agachado y la frontal se para abajo', () => {
+    const b = (p: Partial<BodyState>) => ({ ...neutralBody(), ...p });
+    expect(defended('highL', b({ crouch: 0.8 }))).toBe('evade');
+    expect(defended('highL', b({ guard: 'high' }))).toBe('guard');
+    expect(defended('frontR', b({ crouch: 0.8 }))).toBeNull();
+    expect(defended('frontR', b({ guard: 'low' }))).toBe('guard');
+    expect(defended('frontR', b({ x: 1 }))).toBe('evade');
+  });
+  it('la patada pega más y agachado se entra por debajo de la guardia', () => {
+    const start = () => {
+      const m = new Match(OPPONENTS[0], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1, rand: () => 0.99 });
+      while (m.phase !== 'fight') m.update(DT, neutralBody());
+      return m;
+    };
+    const a = start();
+    a.punch(punch('R', 'cross'), neutralBody());
+    const b = start();
+    b.kick({ k: 'kick', side: 'R', type: 'round', speed: 6, power: 0.6 }, neutralBody());
+    expect(b.foeHealth).toBeLessThan(a.foeHealth);
+    expect(b.stamina).toBeLessThan(a.stamina);
+    const c = start();
+    c.foe = 'block';
+    c.punch(punch('R', 'cross'), { ...neutralBody(), crouch: 0.8 });
+    expect(c.drain().some((e) => e.e === 'hit' && e.body)).toBe(true);
   });
   it('se puede levantar de una caída con esfuerzo real', () => {
     const m = new Match(OPPONENTS[0], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1 });
@@ -178,6 +212,41 @@ describe('aventura', () => {
     expect(run.stars).toBe(3);
     expect(t / 60).toBeGreaterThan(1.2);
     expect(t / 60).toBeLessThan(7);
+  });
+  it('patadas y ganchos hacen más daño, y esquivar da ventaja', () => {
+    const boss = () => {
+      const r = new AdventureRun(WORLDS[0], gearOf({}));
+      r.phase = 'boss';
+      r.bossState = 'open';
+      return r;
+    };
+    const hit = (m: Parameters<AdventureRun['move']>[0]) => {
+      const r = boss();
+      const from = r.bossHp;
+      r.move(m);
+      return from - r.bossHp;
+    };
+    const jab = hit(punch('L', 'jab'));
+    const hook = hit(punch('L', 'hook'));
+    const upper = hit(punch('L', 'uppercut'));
+    const kick = hit({ k: 'kick', side: 'R', type: 'front', speed: 6, power: 0.6 });
+    expect(hook).toBeGreaterThan(jab);
+    expect(upper).toBeGreaterThan(hook);
+    expect(kick).toBeGreaterThan(upper);
+
+    const b = (p: Partial<BodyState>) => ({ ...neutralBody(), ...p });
+    expect(enemySafe('alto', b({ crouch: 0.8 }))).toBe(true);
+    expect(enemySafe('izquierda', b({ x: 0.8 }))).toBe(true);
+    expect(enemySafe('izquierda', b({ x: -0.8 }))).toBe(false);
+    expect(enemySafe('derecha', b({ guard: 'high' }))).toBe(true);
+    const run = new AdventureRun(WORLDS[0], gearOf({}), true, seeded(3));
+    for (let t = 0; t < 400 && !run.countering; t += DT) {
+      const e = run.blocker;
+      if (e && e.kind !== 'enemy') run.move(punch('L'));
+      run.update(DT, b({ run: 1, guard: 'high' }));
+      run.hearts = 5;
+    }
+    expect(run.countering).toBe(true);
   });
   it('sin correr no se avanza, y sin defenderse se pierde', () => {
     const run = new AdventureRun(WORLDS[0], gearOf({}));

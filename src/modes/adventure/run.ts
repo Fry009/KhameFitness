@@ -1,10 +1,11 @@
 import type { BodyState, Move } from '../../pose/types';
 import { clamp } from '../../pose/types';
+import { blowOf, isKick, type Blow } from '../blows';
 import { buildLevel, type BossAttack, type Entity, type World } from './worlds';
 
 export type AdvEvent =
-  | { e: 'coin'; ent: Entity } | { e: 'clear'; ent: Entity } | { e: 'crash'; ent: Entity } | { e: 'smash'; ent: Entity }
-  | { e: 'strike'; ent: Entity } | { e: 'boss' } | { e: 'bossTelegraph'; attack: BossAttack } | { e: 'bossHit'; damage: number }
+  | { e: 'coin'; ent: Entity } | { e: 'clear'; ent: Entity } | { e: 'crash'; ent: Entity } | { e: 'smash'; ent: Entity; blow: Blow }
+  | { e: 'strike'; ent: Entity; blow: Blow; counter: boolean } | { e: 'enemyMiss'; ent: Entity } | { e: 'boss' } | { e: 'bossTelegraph'; attack: BossAttack } | { e: 'bossHit'; damage: number; blow: Blow }
   | { e: 'bossMiss' } | { e: 'hurt' } | { e: 'evade' } | { e: 'bossDown' } | { e: 'over' };
 
 export interface Gear { damage: number; speed: number; hearts: number; magnet: boolean }
@@ -19,6 +20,18 @@ const MAX_SPEED = 6.2;
 /** Distancia a la que un objeto queda al alcance de los puños. */
 export const REACH = 2.1;
 const LANE = 0.5;
+/** Cada golpe pega lo suyo, y las patadas por encima de cualquier puño. */
+export const BLOW_DAMAGE: Record<Blow, number> = { jab: 1, cross: 1.15, hook: 1.35, uppercut: 1.5, front: 2.1, round: 2.5 };
+/** Lo que tarda un enemigo en soltar el golpe desde que empieza a avisar. */
+const WIND_UP = 0.75;
+export type EnemyAttack = 'alto' | 'izquierda' | 'derecha';
+/** `izquierda`/`derecha`: lado del jugador por el que llega. La guardia alta sirve para todos. */
+export function enemySafe(a: EnemyAttack, b: BodyState) {
+  if (b.guard === 'high') return true;
+  const lane = b.x + b.lean * 0.8;
+  if (a === 'alto') return b.crouch > 0.4;
+  return a === 'izquierda' ? lane > 0.4 : lane < -0.4;
+}
 
 export class AdventureRun {
   phase: 'run' | 'boss' | 'won' | 'lost' = 'run';
@@ -44,6 +57,9 @@ export class AdventureRun {
   private invulnerable = 0;
   private bossTimer = 2.2;
   private bossSpan = 2.2;
+  enemyAttack: EnemyAttack = 'alto';
+  /** Hasta cuándo dura la ventaja por haber esquivado. */
+  private counterUntil = -9;
   private enemyTimer = 0;
   private from = 0;
   private endTimer = 0;
@@ -60,6 +76,14 @@ export class AdventureRun {
     return this.phase !== 'won' ? 0 : this.crashes <= 1 ? 3 : this.crashes <= 4 ? 2 : 1;
   }
 
+  /** 0 = tranquilo; de 0 a 1 = el enemigo de delante coge impulso. */
+  get enemyWind() {
+    return this.blocker?.kind === 'enemy' ? clamp(1 - this.enemyTimer / WIND_UP) : 0;
+  }
+  get countering() {
+    return this.time < this.counterUntil;
+  }
+
   drain() {
     const e = this.events;
     this.events = [];
@@ -68,16 +92,21 @@ export class AdventureRun {
 
   move(m: Move) {
     if (this.over || this.endTimer) return;
-    if (m.k === 'knee') this.kneeAt = this.time;
-    if (m.k !== 'punch') return;
-    const dmg = (0.6 + m.power * 0.7) * this.gear.damage;
+    if (m.k === 'knee' || m.k === 'kick') this.kneeAt = this.time;
+    const blow = blowOf(m);
+    if (!blow || (m.k !== 'punch' && m.k !== 'kick')) return;
+    const counter = this.countering;
+    const dmg = (0.6 + m.power * 0.7) * this.gear.damage * BLOW_DAMAGE[blow] * (counter ? 1.6 : 1);
     if (this.phase === 'run') {
       const t = this.blocker ?? this.entities.find((e) => e.state === 'on' && (e.kind === 'crate' || e.kind === 'enemy' || e.kind === 'chest') && e.d - this.d < REACH + 0.6 && e.d > this.d - 0.5);
       if (!t) return;
-      t.hp -= t.kind === 'enemy' ? dmg : 1;
-      this.enemyTimer = Math.max(this.enemyTimer, 0.8);
+      // Las cajas y cofres cuentan golpes: una patada vale por dos.
+      t.hp -= t.kind === 'enemy' ? dmg : isKick(blow) ? 2 : 1;
+      // Los golpes fuertes le cortan el ataque; los flojos solo se lo retrasan.
+      this.enemyTimer = Math.max(this.enemyTimer, BLOW_DAMAGE[blow] >= 1.35 ? 1.5 : WIND_UP + 0.05);
+      this.counterUntil = -9;
       if (t.hp > 0) {
-        this.events.push({ e: 'strike', ent: t });
+        this.events.push({ e: 'strike', ent: t, blow, counter });
         return;
       }
       t.state = 'done';
@@ -86,7 +115,7 @@ export class AdventureRun {
       const loot = t.kind === 'chest' ? 15 : t.kind === 'enemy' ? 4 : 3;
       this.coins += loot;
       this.score += loot * 25;
-      this.events.push({ e: 'smash', ent: t });
+      this.events.push({ e: 'smash', ent: t, blow });
       return;
     }
     if (this.phase !== 'boss') return;
@@ -95,7 +124,7 @@ export class AdventureRun {
     const d = dmg * (open ? 3.2 : 0.7);
     this.bossHp = Math.max(0, this.bossHp - d);
     this.score += Math.round(d * 20);
-    this.events.push(open ? { e: 'bossHit', damage: d } : { e: 'bossMiss' });
+    this.events.push(open ? { e: 'bossHit', damage: d, blow } : { e: 'bossMiss' });
     if (this.bossHp <= 0) {
       this.phase = 'won';
       this.coins += 25;
@@ -137,7 +166,12 @@ export class AdventureRun {
       this.speed = 0;
       if (this.blocker.kind === 'enemy' && (this.enemyTimer -= dt) <= 0) {
         this.enemyTimer = 2.2;
-        if (body.guard !== 'high' && Math.abs(body.x) < 0.5) this.hurt();
+        if (enemySafe(this.enemyAttack, body)) {
+          this.counterUntil = this.time + 1.5;
+          this.score += 60;
+          this.events.push({ e: 'enemyMiss', ent: this.blocker });
+        } else this.hurt();
+        this.enemyAttack = (['alto', 'izquierda', 'derecha'] as const)[Math.floor(this.rand() * 3)];
       }
     }
     this.from = this.d;

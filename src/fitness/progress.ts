@@ -9,6 +9,7 @@ export const defaultProfile = (): Profile => ({
   settings: {
     intensity: 'media', weightKg: 70, stance: 'orthodox', sensitivity: 1, music: 0.6, sfx: 0.8, voice: true,
     lights: true, shake: true, quality: 'auto', restSeconds: 20, roundSeconds: 90, warmup: false, cooldown: false, delayMs: 90,
+    view: 'third', kicks: true,
   },
   goals: { dailyMinutes: 15, dailyPunches: 200, weeklySessions: 4 },
   beaten: [], belts: [], stars: {}, songs: {}, owned: [], equipped: {}, achievements: [], records: {},
@@ -66,6 +67,7 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'mil', name: 'Puños de acero', text: 'Lanza 1.000 golpes en total', test: (p) => totalPunches(p.totals) >= 1000 },
   { id: 'diezmil', name: 'Leyenda del saco', text: 'Lanza 10.000 golpes en total', test: (p) => totalPunches(p.totals) >= 10000 },
   { id: 'piernas', name: 'Piernas de roble', text: 'Haz 100 sentadillas', test: (p) => p.totals.squats >= 100 },
+  { id: 'patadas', name: 'Pierna de hierro', text: 'Da 200 patadas', test: (p) => p.totals.kicks >= 200 },
   { id: 'fantasma', name: 'Intocable', text: 'Esquiva 200 veces', test: (p) => p.totals.dodges >= 200 },
   { id: 'pasos', name: 'Trotamundos', text: 'Da 5.000 pasos', test: (p) => p.totals.steps >= 5000 },
   { id: 'hora', name: 'Hora de gloria', text: 'Suma 60 minutos activos', test: (p) => p.totals.activeSeconds >= 3600 },
@@ -83,7 +85,7 @@ const addCounters = <T extends Counters>(a: T, b: Counters): T => ({
     jab: a.punches.jab + b.punches.jab, cross: a.punches.cross + b.punches.cross,
     hook: a.punches.hook + b.punches.hook, uppercut: a.punches.uppercut + b.punches.uppercut,
   },
-  squats: a.squats + b.squats, dodges: a.dodges + b.dodges, knees: a.knees + b.knees, steps: a.steps + b.steps,
+  kicks: a.kicks + (b.kicks ?? 0), squats: a.squats + b.squats, dodges: a.dodges + b.dodges, knees: a.knees + b.knees, steps: a.steps + b.steps,
   armRaises: a.armRaises + b.armRaises, activeSeconds: a.activeSeconds + b.activeSeconds,
   calories: a.calories + b.calories, topSpeed: Math.max(a.topSpeed, b.topSpeed),
 });

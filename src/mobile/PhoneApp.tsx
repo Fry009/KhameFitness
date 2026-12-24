@@ -15,6 +15,7 @@ const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 
 const MOVE_TEXT = { jab: 'Jab', cross: 'Directo', hook: 'Gancho', uppercut: 'Uppercut' };
 const describe = (m: Move) => {
   if (m.k === 'punch') return `${MOVE_TEXT[m.type]} ${m.hand === 'L' ? 'izquierdo' : 'derecho'} · ${m.speed.toFixed(1)} m/s`;
+  if (m.k === 'kick') return `Patada ${m.type === 'round' ? 'circular' : 'frontal'} ${m.side === 'L' ? 'izquierda' : 'derecha'}`;
   if (m.k === 'dodge') return m.dir < 0 ? 'Esquiva a la izquierda' : 'Esquiva a la derecha';
   if (m.k === 'knee') return `Rodilla ${m.side === 'L' ? 'izquierda' : 'derecha'}`;
   return { squat: 'Sentadilla', armsUp: 'Brazos arriba', form: 'Corrige la técnica', step: 'Paso' }[m.k];

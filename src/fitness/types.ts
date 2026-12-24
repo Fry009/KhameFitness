@@ -6,6 +6,7 @@ export type Intensity = 'suave' | 'media' | 'alta';
 
 export interface Counters {
   punches: Record<PunchType, number>;
+  kicks: number;
   squats: number;
   dodges: number;
   knees: number;
@@ -40,6 +41,10 @@ export interface Settings {
   /** Efectos luminosos (destellos, brillo de impactos). */
   lights: boolean;
   shake: boolean;
+  /** Cámara del boxeo: dentro del personaje o por encima del hombro. */
+  view: 'first' | 'third';
+  /** Con patadas o solo puños. */
+  kicks: boolean;
   quality: 'auto' | 'baja' | 'alta';
   restSeconds: number;
   roundSeconds: number;
@@ -80,7 +85,7 @@ export interface Profile {
 
 export const emptyCounters = (): Counters => ({
   punches: { jab: 0, cross: 0, hook: 0, uppercut: 0 },
-  squats: 0, dodges: 0, knees: 0, steps: 0, armRaises: 0, activeSeconds: 0, calories: 0, topSpeed: 0,
+  kicks: 0, squats: 0, dodges: 0, knees: 0, steps: 0, armRaises: 0, activeSeconds: 0, calories: 0, topSpeed: 0,
 });
 
 export const totalPunches = (c: Counters) => c.punches.jab + c.punches.cross + c.punches.hook + c.punches.uppercut;

@@ -39,7 +39,10 @@ export function Avatar({ look, animator, position, rotation = 0, scale = 1, ghos
 
   useEffect(() => {
     if (animator) return;
-    return input.onMove((m) => m.k === 'punch' && rig.strike(m.hand));
+    return input.onMove((m) => {
+      if (m.k === 'punch') rig.strike(m.hand);
+      else if (m.k === 'kick') rig.kick(m.side, m.type);
+    });
   }, [rig, animator]);
 
   useFrame(({ clock }, raw) => {

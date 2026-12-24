@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LM, type Hand } from '../pose/types';
+import { LM, type Hand, type KickType } from '../pose/types';
 import type { Look } from './looks';
 
 const L = { shoulder: 0.185, hip: 0.095, torso: 0.42, upper: 0.2, fore: 0.19, thigh: 0.28, shin: 0.28 };
@@ -7,6 +7,19 @@ const UP = new THREE.Vector3(0, 1, 0);
 const TINTS: Record<string, keyof Look> = {
   skin: 'skin', hair: 'hairColor', shirt: 'shirt', shorts: 'shorts', gloves: 'gloves', eyes: 'eyes',
 };
+/** Borde de luz: separa la figura del fondo como en un juego de estudio, sin luces extra. */
+function rim(m: THREE.MeshPhongMaterial, strength: number) {
+  m.onBeforeCompile = (s) => {
+    s.uniforms.rimPower = { value: strength };
+    s.fragmentShader = `uniform float rimPower;\n${s.fragmentShader}`.replace(
+      '#include <opaque_fragment>',
+      `float rimEdge = pow(1.0 - clamp(dot(normalize(vViewPosition), normal), 0.0, 1.0), 3.0);
+      outgoingLight += mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), 0.55) * rimEdge * rimPower * (0.45 + 0.55 * normal.y);
+      #include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => 'rim';
+}
+
 const shadowGeo = new THREE.CircleGeometry(0.42, 24);
 
 /**
@@ -21,6 +34,9 @@ export class Rig {
   private points: THREE.Vector3[] = Array.from({ length: 33 }, () => new THREE.Vector3());
   private ready = false;
   private strikes: Record<Hand, number> = { L: 0, R: 0 };
+  private kicks: Record<Hand, { t: number; type: KickType }> = { L: { t: 0, type: 'front' }, R: { t: 0, type: 'front' } };
+  /** Latigazo de la cabeza al recibir: x = hacia atrás, y = hacia el lado. */
+  private snap = { x: 0, y: 0 };
   private m = new THREE.Matrix4();
   private v = Array.from({ length: 12 }, () => new THREE.Vector3());
   private look!: Look;
@@ -35,6 +51,7 @@ export class Rig {
       const m = src.name === 'gloves'
         ? new THREE.MeshPhongMaterial({ color, shininess: 70, specular: 0x555555 })
         : new THREE.MeshPhongMaterial({ color, shininess: 28, specular: 0x1c1c1c }); // brillo leve de juguete
+      rim(m, src.name === 'gloves' ? 0.75 : 0.5);
       m.side = src.side;
       m.name = src.name;
       if (opts.ghost) {
@@ -91,6 +108,20 @@ export class Rig {
     this.strikes[hand] = 1;
   }
 
+  kick(side: Hand, type: KickType) {
+    this.kicks[side] = { t: 1, type };
+  }
+
+  /** La cabeza sale hacia el lado contrario al golpe. */
+  jolt(power: number, side: number) {
+    this.snap.x = -power;
+    this.snap.y = side * power;
+  }
+
+  footPosition(side: Hand, out: THREE.Vector3) {
+    return this.parts[`shoe${side}`].getWorldPosition(out);
+  }
+
   setOpacity(o: number) {
     for (const m of this.materials) m.opacity = o;
   }
@@ -130,6 +161,14 @@ export class Rig {
     a.copy(spine).lerp(UP, 0.55).normalize();
     b.set(1, 0, 0).lerp(across, 0.35).normalize();
     orient(parts.head, a, b);
+    const { snap } = this;
+    if (Math.abs(snap.x) > 0.002) {
+      parts.head.rotateX(snap.x * 0.75);
+      parts.head.rotateY(snap.y * 0.8);
+      const calm = Math.exp(-dt / 0.13);
+      snap.x *= calm;
+      snap.y *= calm;
+    }
 
     let lowest = 1e9;
     for (const hand of ['L', 'R'] as Hand[]) {
@@ -161,16 +200,26 @@ export class Rig {
       const thigh = parts[`thigh${hand}`];
       thigh.position.copy(c);
       dir.subVectors(p[LM.kneeL + o], p[LM.hipL + o]).normalize();
+      const kick = this.kicks[hand];
+      if (kick.t > 0) kick.t = Math.max(0, kick.t - dt / 0.42);
+      const lift = Math.sin(Math.PI * kick.t);
+      const high = kick.type === 'round' ? 0.55 : 0.12;
+      // La circular entra desde fuera; la frontal va recta.
+      const from = kick.type === 'round' ? k2 * (kick.t - 0.45) * 1.6 : 0;
+      if (lift > 0) dir.lerp(t.set(from, high, 0.9).normalize(), lift * 0.95).normalize();
       thigh.quaternion.setFromUnitVectors(UP, dir);
       c.addScaledVector(dir, L.thigh);
       const shin = parts[`shin${hand}`];
       shin.position.copy(c);
       dir.subVectors(p[LM.ankleL + o], p[LM.kneeL + o]).normalize();
+      if (lift > 0) dir.lerp(t.set(from * 0.7, high + 0.12, 0.9).normalize(), lift * 0.95).normalize();
       shin.quaternion.setFromUnitVectors(UP, dir);
       c.addScaledVector(dir, L.shin);
       const shoe = parts[`shoe${hand}`];
       shoe.position.copy(c);
-      shoe.rotation.set(0, k2 * 0.18, 0);
+      // En el aire el pie acompaña a la espinilla y enseña la suela.
+      const air = dir.z > 0 ? Math.min(1, Math.max(0, dir.y + 0.75) / 0.75) : 0;
+      shoe.rotation.set(-1.35 * air, k2 * 0.18 * (1 - air), 0);
       lowest = Math.min(lowest, c.y);
     }
     // El pie más bajo toca el suelo: agacharse baja el cuerpo y las rodillas no lo hacen flotar.

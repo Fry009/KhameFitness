@@ -2,7 +2,7 @@ import type { BodyState, Move } from '../pose/types';
 import { emptyCounters, type Counters, type Intensity, type ModeId, type WorkoutRecord } from './types';
 
 /** Esfuerzo aproximado de cada gesto, en "unidades de trabajo". */
-const EFFORT: Partial<Record<Move['k'], number>> = { punch: 1, dodge: 1.3, squat: 3.4, knee: 1.5, step: 0.62, armsUp: 1.3 };
+const EFFORT: Partial<Record<Move['k'], number>> = { punch: 1, kick: 2.2, dodge: 1.3, squat: 3.4, knee: 1.5, step: 0.62, armsUp: 1.3 };
 const INTENSITY_FACTOR: Record<Intensity, number> = { suave: 0.9, media: 1, alta: 1.1 };
 const WINDOW = 10;
 
@@ -28,6 +28,7 @@ export class FitnessTracker {
         c.topSpeed = Math.max(c.topSpeed, m.speed);
         e *= 0.6 + m.power * 0.8;
         break;
+      case 'kick': c.kicks++; e *= 0.6 + m.power * 0.8; break;
       case 'dodge': c.dodges++; break;
       case 'squat': c.squats++; break;
       case 'knee': c.knees++; break;
