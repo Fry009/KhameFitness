@@ -22,11 +22,18 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.Inet4Address;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.Socket;
 import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 /** App móvil y de tablet: cámara, detección del cuerpo y túnel hacia la TV por WiFi o Bluetooth. */
 public final class MainActivity extends GameActivity {
@@ -49,6 +56,14 @@ public final class MainActivity extends GameActivity {
     private final Handler main = new Handler(Looper.getMainLooper());
     private volatile boolean visible;
     private PermissionRequest cameraRequest;
+    private WideCamera wide;
+    /** Servidor para la tele sin app; solo existe mientras se juega así. */
+    private LocalServer screen;
+    private LgTv lg;
+    /** Sin esta clave, otra app del móvil podría pedir la imagen al servidor local sin permiso de cámara. */
+    private final String cameraKey = UUID.randomUUID().toString();
+    private volatile CountDownLatch cameraAnswer;
+    private volatile LocalServer.Conn wideConn;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -59,6 +74,9 @@ public final class MainActivity extends GameActivity {
         } catch (IOException e) {
             throw new IllegalStateException("No se pudo abrir el servidor local", e);
         }
+        wide = new WideCamera(this);
+        lg = new LgTv(getSharedPreferences("teles", MODE_PRIVATE));
+        server.camera = this::streamWide;
         openGame(server.port(), "/movil");
     }
 
@@ -80,6 +98,51 @@ public final class MainActivity extends GameActivity {
         String port = u.getQueryParameter("p");
         if (host == null || port == null || !host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || !port.matches("\\d{2,5}")) return;
         scanned = "{\"host\":" + Radio.json(host) + ",\"port\":" + port + "}";
+    }
+
+    private synchronized void stopSharing() {
+        allInOne.remoteScreen = false;
+        if (screen != null) screen.close();
+        screen = null;
+    }
+
+    private static String wifiAddress() {
+        try {
+            for (NetworkInterface n : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!n.isUp() || !(n.getName().startsWith("wlan") || n.getName().startsWith("ap") || n.getName().startsWith("eth"))) continue;
+                for (InetAddress a : Collections.list(n.getInetAddresses())) if (a instanceof Inet4Address && a.isSiteLocalAddress()) return a.getHostAddress();
+            }
+        } catch (IOException ignored) { }
+        return null;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void streamWide(LocalServer.Conn conn, Map<String, String> headers, byte[] head) throws IOException {
+        String status = "403 Forbidden";
+        if (cameraKey.equals(headers.get("x-key")) && mayUseCamera()) {
+            wideConn = conn;
+            try {
+                wide.stream(conn, () -> getWindowManager().getDefaultDisplay().getRotation() * 90);
+                return;
+            } catch (IOException e) {
+                status = "503 Unavailable";
+            }
+        }
+        conn.out.write(("HTTP/1.1 " + status + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").getBytes("US-ASCII"));
+        conn.out.flush();
+    }
+
+    /** Pregunta si hace falta y espera la respuesta (se llama desde el hilo de la conexión). */
+    private boolean mayUseCamera() throws IOException {
+        if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) return true;
+        CountDownLatch answer = cameraAnswer = new CountDownLatch(1);
+        runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.CAMERA}, ASK_CAMERA));
+        try {
+            answer.await(60, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            throw new IOException(e);
+        }
+        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
     }
 
     /** Copia la conexión del WebView hacia la TV, byte a byte y en los dos sentidos. */
@@ -142,7 +205,35 @@ public final class MainActivity extends GameActivity {
             return "{\"wifi\":[" + String.join(",", found.values()) + "],\"bluetooth\":[" + bt + "],\"scanned\":" + scanned + "}";
         }
 
+        /** Abre el juego a la WiFi y devuelve su dirección, o null si no hay red. */
+        @JavascriptInterface public String shareTv() {
+            String ip = wifiAddress();
+            if (ip == null) return "null";
+            synchronized (MainActivity.this) {
+                try {
+                    if (screen == null) {
+                        screen = new LocalServer(getAssets(), true, new int[] {8000, 8888, 8899, 0}, allInOne, () -> "{\"phoneUrls\":[],\"direct\":true}");
+                        screen.shared = true;
+                    }
+                } catch (IOException e) {
+                    return "null";
+                }
+                allInOne.remoteScreen = true;
+                target = null;
+                return Radio.json(ip + ":" + screen.port());
+            }
+        }
+
+        @JavascriptInterface public void openLg() {
+            String ip = wifiAddress();
+            LocalServer s = screen;
+            if (ip != null && s != null) lg.open("http://" + ip + ":" + s.port() + "/");
+        }
+
+        @JavascriptInterface public String lgState() { return lg.state; }
+
         @JavascriptInterface public void connectWifi(String host, int port) {
+            stopSharing();
             scanned = "null";
             target = () -> {
                 Socket s = new Socket();
@@ -153,6 +244,7 @@ public final class MainActivity extends GameActivity {
         }
 
         @JavascriptInterface public void connectBluetooth(String address) {
+            stopSharing();
             target = () -> {
                 try {
                     BluetoothAdapter a = bluetooth();
@@ -166,7 +258,16 @@ public final class MainActivity extends GameActivity {
             };
         }
 
-        @JavascriptInterface public void playHere() { target = null; }
+        /** Gran angular disponible: {"zoom":0.6,"key":"…"}, o null. */
+        @JavascriptInterface public String wideCamera() {
+            double zoom = wide.zoom();
+            return zoom == 0 ? "null" : String.format(Locale.ROOT, "{\"zoom\":%.1f,\"key\":\"%s\"}", zoom, cameraKey);
+        }
+
+        @JavascriptInterface public void playHere() {
+            stopSharing();
+            target = null;
+        }
 
         @JavascriptInterface public void enableBluetooth() {
             if (!mayUseBluetooth()) runOnUiThread(() -> requestPermissions(new String[] {Manifest.permission.BLUETOOTH_CONNECT}, ASK_BLUETOOTH));
@@ -189,7 +290,9 @@ public final class MainActivity extends GameActivity {
     }
 
     @Override public void onRequestPermissionsResult(int code, String[] names, int[] results) {
-        if (code != ASK_CAMERA || cameraRequest == null) return;
+        if (code != ASK_CAMERA) return;
+        if (cameraAnswer != null) cameraAnswer.countDown();
+        if (cameraRequest == null) return;
         if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) cameraRequest.grant(cameraRequest.getResources());
         else cameraRequest.deny();
         cameraRequest = null;
@@ -263,12 +366,15 @@ public final class MainActivity extends GameActivity {
 
     @Override protected void onPause() {
         visible = false;
+        LocalServer.Conn conn = wideConn;
+        if (conn != null) conn.close(); // al volver, el juego la pide de nuevo
         if (nsd != null && discovery != null) nsd.stopServiceDiscovery(discovery);
         discovery = null;
         super.onPause();
     }
 
     @Override protected void onDestroy() {
+        stopSharing();
         if (server != null) server.close();
         super.onDestroy();
     }

@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audio, say } from '../../audio/audio';
 import { BACKGROUND } from '../../audio/songs';
@@ -9,7 +10,9 @@ import type { Rig } from '../../characters/rig';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
 import { DebrisMesh, FirstPersonGloves, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
+import { Air } from '../../engine/ambience';
 import { Impact, ImpactMesh } from '../../engine/impact';
+import { grain } from '../../engine/shading';
 import { HAZE, Park, Sky } from '../../engine/park';
 import { useStore } from '../../engine/store';
 import { save, updateSettings } from '../../fitness/db';
@@ -19,6 +22,7 @@ import { pop } from '../../tv/stage';
 import { BLOW_NAMES as NAMES } from '../blows';
 import { attackKind, attackSide, type Match } from './match';
 
+const PAD = new RoundedBoxGeometry(1, 1, 1, 4, 0.22);
 const CONFETTI = ['#e5383b', '#ffc531', '#3f9bf0', '#3ecf9b', '#ffffff'];
 
 export function Ring() {
@@ -92,7 +96,7 @@ export function Ring() {
     <>
       <mesh rotation-x={-Math.PI / 2} receiveShadow>
         <planeGeometry args={[6.6, 6.6]} />
-        <meshLambertMaterial map={canvas} />
+        <meshPhongMaterial map={canvas} shininess={26} specular="#30363c" defines={grain(0.07)} />
       </mesh>
       {/* Faldón: una cara por lado, con el nombre. */}
       {[0, 1, 2, 3].map((i) => (
@@ -105,17 +109,17 @@ export function Ring() {
         <boxGeometry args={[6.6, 1, 6.6]} />
         <meshLambertMaterial color="#1f6fd0" />
       </mesh>
-      <Instances items={items.posts}>
+      <Instances items={items.posts} shadow>
         <cylinderGeometry args={[0.09, 0.09, 1.6, 14]} />
-        <meshLambertMaterial />
+        <meshPhongMaterial shininess={70} specular="#4a4a4a" />
       </Instances>
-      <Instances items={items.pads}>
-        <boxGeometry />
-        <meshLambertMaterial />
+      <Instances items={items.pads} shadow>
+        <primitive object={PAD} attach="geometry" dispose={null} />
+        <meshPhongMaterial shininess={70} specular="#4a4a4a" />
       </Instances>
-      <Instances items={items.ropes}>
-        <cylinderGeometry args={[0.028, 0.028, 1, 8]} onUpdate={(g) => { if (!g.userData.t) { g.rotateX(Math.PI / 2); g.userData.t = 1; } }} />
-        <meshLambertMaterial />
+      <Instances items={items.ropes} shadow>
+        <cylinderGeometry args={[0.032, 0.032, 1, 12]} onUpdate={(g) => { if (!g.userData.t) { g.rotateX(Math.PI / 2); g.userData.t = 1; } }} />
+        <meshPhongMaterial shininess={70} specular="#4a4a4a" />
       </Instances>
     </>
   );
@@ -223,9 +227,10 @@ export function Outdoors() {
     <>
       <fog attach="fog" args={[HAZE, 45, 260]} />
       <Sky />
-      <hemisphereLight args={['#f4faff', '#c6dcae', 1.75]} />
-      <Sun position={[4, 8, 5]} intensity={1.75} area={3.6} />
+      <hemisphereLight args={['#eef7ff', '#c6dcae', 1.55]} />
+      <Sun position={[4, 8, 5]} intensity={1.95} area={5} />
       <Park ring />
+      <Air kind="polen" />
     </>
   );
 }
@@ -299,7 +304,7 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           foeRig.current?.group.getWorldPosition(spot);
           const y = e.body ? 0.82 : e.type === 'uppercut' ? 1.25 : 1.15;
           // De cerca el estallido llena la pantalla: en primera persona va a la mitad.
-          impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.5 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)));
+          impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.5 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)), kick ? '#ff9a4a' : e.counter ? '#ffd23f' : '#ffe6a0');
           debris.burst(match.foeX * 0.5, y, -0.45, 4 + Math.round(e.power * 7), 1.6 + e.power * 2, e.counter ? '#ffc531' : '#fffaf0', 0.045);
           if (flash.current && settings.lights) flash.current.intensity = 4 + e.power * 8;
           pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : e.body && e.type !== 'front' ? `${NAMES[e.type]} al cuerpo` : NAMES[e.type], e.counter ? 'great' : 'good', 600);

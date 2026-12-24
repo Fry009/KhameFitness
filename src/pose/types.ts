@@ -14,6 +14,10 @@ export type Move =
   | { k: 'knee'; side: Hand }
   | { k: 'step'; side: Hand }
   | { k: 'armsUp' }
+  /** Salto de payaso: manos arriba con los pies separados. */
+  | { k: 'jack' }
+  /** Onda Khame: las dos manos juntas salen a la vez hacia delante. */
+  | { k: 'wave'; power: number }
   | { k: 'form'; hint: FormHint };
 
 export type PunchMove = Extract<Move, { k: 'punch' }>;

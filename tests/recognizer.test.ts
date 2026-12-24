@@ -248,3 +248,50 @@ describe.each([
     expect(rig.rec.body.run).toBeGreaterThan(0.3);
   });
 });
+
+describe.each([20, 30, 60])('Onda Khame a %i fps', (fps) => {
+  it('cuenta cada salto de payaso una vez, sin inventar golpes', () => {
+    let exact = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const rig = new Rig(fps, 0.006, seed);
+      rig.run(0.5);
+      for (let i = 0; i < 3; i++) {
+        rig.anim.jack();
+        rig.run(1.1);
+      }
+      if (rig.moves.filter((m) => m.k === 'jack').length === 3) exact++;
+      expect(rig.moves.filter((m) => m.k === 'punch' || m.k === 'kick' || m.k === 'wave')).toHaveLength(0);
+    }
+    expect(exact).toBeGreaterThanOrEqual(9);
+  });
+  it('reconoce la onda y no la confunde con puñetazos', () => {
+    let ok = 0, extra = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const rig = new Rig(fps, 0.006, seed);
+      rig.run(0.5);
+      rig.anim.wave();
+      const m = rig.run(1.8);
+      if (m.filter((x) => x.k === 'wave').length === 1) ok++;
+      extra += rig.punches(m).length;
+    }
+    expect(ok).toBeGreaterThanOrEqual(9);
+    expect(extra).toBeLessThanOrEqual(1);
+  });
+  it('golpear, cubrirse o levantar los brazos no son ni saltos ni ondas', () => {
+    const rig = new Rig(fps);
+    for (const [hand, type] of ALL) {
+      rig.anim.punch(hand, type);
+      rig.run(0.25);
+      rig.anim.punch(hand === 'L' ? 'R' : 'L', 'jab');
+      rig.run(0.6);
+    }
+    rig.anim.target.guard = 'none';
+    rig.run(0.6);
+    rig.anim.target.armsUp = 1;
+    rig.run(0.8);
+    rig.anim.target.armsUp = 0;
+    rig.anim.target.guard = 'high';
+    rig.run(0.8);
+    expect(rig.moves.filter((m) => m.k === 'jack' || m.k === 'wave')).toHaveLength(0);
+  });
+});

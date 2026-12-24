@@ -9,6 +9,9 @@ import { input } from '../../engine/input';
 import { Debris, Pendulum, Spring } from '../../engine/physics';
 import { DebrisMesh, Instances, Sun, useLabel, type Placement } from '../../engine/scene';
 import { HAZE, Park, Sky } from '../../engine/park';
+import { Air } from '../../engine/ambience';
+import { Impact, ImpactMesh } from '../../engine/impact';
+import { grain } from '../../engine/shading';
 import { save } from '../../fitness/db';
 import { BodyAnimator } from '../../pose/simulator';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
@@ -78,8 +81,8 @@ function Room() {
   return (
     <>
       <Park position={OUTSIDE} />
-      <Instances items={planks}><boxGeometry /><meshLambertMaterial /></Instances>
-      <Instances items={tiles}><boxGeometry /><meshLambertMaterial /></Instances>
+      <Instances items={planks}><boxGeometry /><meshPhongMaterial shininess={36} specular="#4a4034" defines={grain(0.24)} /></Instances>
+      <Instances items={tiles}><boxGeometry /><meshLambertMaterial defines={grain(0.14)} /></Instances>
       {/* Pabellón abierto: murete, columnas blancas y dintel con el cartel. */}
       <mesh position={[0, 0.35, -4]}><boxGeometry args={[9.4, 0.7, 0.16]} /><meshLambertMaterial color="#ffffff" /></mesh>
       <mesh position={[0, 0.73, -3.97]}><boxGeometry args={[9.5, 0.08, 0.3]} /><meshLambertMaterial color="#ff9a4a" /></mesh>
@@ -93,7 +96,7 @@ function Room() {
       <mesh position={[-0.2, 3.05, -3.8]}><planeGeometry args={[2.7, 0.9]} /><meshLambertMaterial map={poster} /></mesh>
       <Instances items={columns}><cylinderGeometry args={[0.13, 0.15, 3.8, 18]} /><meshLambertMaterial color="#ffffff" /></Instances>
       <Instances items={beams}><boxGeometry /><meshLambertMaterial color="#d99a5b" /></Instances>
-      <Instances items={rack}><icosahedronGeometry args={[1, 3]} /><meshLambertMaterial /></Instances>
+      <Instances items={rack}><icosahedronGeometry args={[1, 4]} /><meshPhongMaterial shininess={80} specular="#666666" /></Instances>
       <mesh position={[-2.85, 0.45, -3.55]}><boxGeometry args={[2.3, 0.07, 0.4]} /><meshLambertMaterial color="#d99a5b" /></mesh>
       <mesh position={[3.1, 0.4, -3.4]}><boxGeometry args={[1.6, 0.12, 0.5]} /><meshLambertMaterial color="#d99a5b" /></mesh>
     </>
@@ -107,6 +110,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
   const ball = useMemo(() => new Pendulum(0.22, 2.2, 1.35), []);
   const squash = useMemo(() => new Spring(320, 15), []);
   const debris = useMemo(() => new Debris(50), []);
+  const impact = useMemo(() => new Impact(), []);
   const coach = useMemo(() => new BodyAnimator(0.12), []);
   const step = useMemo(() => ({ n: -1, t: 0 }), []);
   const refs = { bag: useRef<THREE.Group>(null), ball: useRef<THREE.Group>(null), pad: useRef<THREE.Group>(null), padMat: useRef<THREE.MeshLambertMaterial>(null), bagMesh: useRef<THREE.Group>(null) };
@@ -133,6 +137,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
           ball.hit(-(1.1 + e.power), side * 0.5);
           squash.kick(2 + e.power * 3);
           const t = gym.exercise.station === 'dianas' ? refs.pad.current!.position : null;
+          impact.hit(t?.x ?? 0, t?.y ?? 1.15, (t?.z ?? -0.62) + 0.12, 0.45 + e.power * 0.45);
           debris.burst(t?.x ?? 0, t?.y ?? 1.15, t?.z ?? -0.62, 3 + Math.round(e.power * 5), 1.8, '#ffc531', 0.04);
           break;
         }
@@ -210,6 +215,8 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
         <mesh rotation-x={Math.PI / 2}><cylinderGeometry args={[0.22, 0.22, 0.08, 28]} /><meshLambertMaterial ref={refs.padMat} /></mesh>
         <mesh position-z={0.045}><ringGeometry args={[0.09, 0.14, 28]} /><meshBasicMaterial color="#fffaf0" /></mesh>
       </group>
+      <Air kind="polen" />
+      <ImpactMesh impact={impact} />
       <DebrisMesh debris={debris} />
     </>
   );

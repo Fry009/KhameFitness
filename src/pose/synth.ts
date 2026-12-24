@@ -27,13 +27,17 @@ export interface SynthState {
   punchR: PunchAnim | null;
   kickL: KickAnim | null;
   kickR: KickAnim | null;
+  /** 0..1, pies separados. */
+  legsOut: number;
+  /** Avance de la Onda Khame: recoger junto a la cadera y extender las dos manos. */
+  wave: number | null;
   /** Desplazamiento extra de la muñeca al correr. */
   swing: number;
 }
 
 export const restState = (): SynthState => ({
   x: 0, lean: 0, crouch: 0, bend: 0, twist: 0, kneeL: 0, kneeR: 0, guard: 'high',
-  armsUp: 0, armsOut: 0, punchL: null, punchR: null, kickL: null, kickR: null, swing: 0,
+  armsUp: 0, armsOut: 0, punchL: null, punchR: null, kickL: null, kickR: null, legsOut: 0, wave: null, swing: 0,
 });
 
 const SHOULDER = 0.18, HIP = 0.1, TORSO = 0.5, UPPER = 0.28, FORE = 0.26, THIGH = 0.42, SHIN = 0.42;
@@ -50,6 +54,15 @@ const KEYS: Record<PunchType, V3[]> = {
   hook: [[-0.2, 0.03, 0.2], [0.24, 0.06, 0.34]],
   uppercut: [[0.04, -0.24, 0.2], [0.12, 0.2, 0.32]],
 };
+
+const WAVE: V3[] = [[0.16, -0.24, 0.12], [0.17, -0.04, 0.5]];
+/** Recoge, extiende, aguanta y vuelve. */
+function waveWrist(base: V3, p: number): V3 {
+  if (p < 0.3) return mix(base, WAVE[0], ease(p / 0.3));
+  if (p < 0.48) return mix(WAVE[0], WAVE[1], ease((p - 0.3) / 0.18));
+  if (p < 0.78) return WAVE[1];
+  return mix(WAVE[1], base, ease((p - 0.78) / 0.22));
+}
 
 function wrist(base: V3, punch: PunchAnim | null): V3 {
   if (!punch) return base;
@@ -129,7 +142,7 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
     base = [base[0], base[1], base[2] + k * s.swing];
     base = mix(base, [0.02, 0.5, 0.05], s.armsUp);
     base = mix(base, [-0.5, 0.02, 0.05], s.armsOut);
-    const w = wrist(base, hand === 'L' ? s.punchL : s.punchR);
+    const w = s.wave === null ? wrist(base, hand === 'L' ? s.punchL : s.punchR) : waveWrist(base, s.wave);
     const target = at(shoulder, turn([-k * w[0], w[1], w[2]]));
     const arm = joint(shoulder, target, UPPER, FORE, [k * 0.55, -1, -0.15]);
     set(LM.shoulderL + o, shoulder);
@@ -139,7 +152,7 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
 
     const hip: V3 = [k * HIP, 0, 0];
     const lift = hand === 'L' ? s.kneeL : s.kneeR;
-    const foot: V3 = [k * (HIP + 0.05), -(THIGH + SHIN) + drop, 0];
+    const foot: V3 = [k * (HIP + 0.05 + s.legsOut * 0.24), -(THIGH + SHIN) + drop, 0];
     let knee: V3;
     let ankle: V3;
     const kick = hand === 'L' ? s.kickL : s.kickR;

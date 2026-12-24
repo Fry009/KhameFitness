@@ -12,7 +12,7 @@ export const defaultProfile = (): Profile => ({
     view: 'third', kicks: true,
   },
   goals: { dailyMinutes: 15, dailyPunches: 200, weeklySessions: 4 },
-  beaten: [], belts: [], stars: {}, songs: {}, owned: [], equipped: {}, achievements: [], records: {},
+  beaten: [], belts: [], stars: {}, songs: {}, owned: [], equipped: {}, achievements: [], learned: [], records: {},
   totals: { ...emptyCounters(), sessions: 0, seconds: 0 },
   bestStreak: 0,
 });

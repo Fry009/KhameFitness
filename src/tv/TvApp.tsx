@@ -1,11 +1,12 @@
 import { Canvas } from '@react-three/fiber';
-import { Component, Suspense, useEffect, useRef, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { audio } from '../audio/audio';
 import { input } from '../engine/input';
 import { startKeyboard } from '../engine/keyboard';
-import { AdaptiveQuality, useShadows } from '../engine/scene';
+import { AdaptiveQuality, cinema, useShadows } from '../engine/scene';
 import { useStore } from '../engine/store';
 import { loadSave, save } from '../fitness/db';
+import '../engine/shading';
 import { app, go, MODE_NAMES, type Screen } from './app';
 import { announceScreen, useConnection } from './connection';
 import { Play } from './Play';
@@ -13,6 +14,7 @@ import { AvatarScreen, ProgressScreen, SettingsScreen } from './screens/Profile'
 import { Home } from './screens/Home';
 import { AdventureMenu, BoxingMenu, GymMenu, RhythmMenu } from './screens/Modes';
 import { Pair } from './screens/Pair';
+import { Ready } from './screens/Ready';
 import { Results } from './screens/Results';
 import { Tutorial } from './screens/Tutorial';
 import { pops, stage } from './stage';
@@ -20,7 +22,7 @@ import './tv.css';
 
 const TITLES: Record<Screen['id'], string> = {
   pair: 'Conexión', tutorial: 'Tutorial', home: 'Menú principal', boxing: MODE_NAMES.boxing, rhythm: MODE_NAMES.rhythm, gym: MODE_NAMES.gym,
-  adventure: MODE_NAMES.adventure, avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', play: 'Jugando', results: 'Resultados',
+  adventure: MODE_NAMES.adventure, avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', ready: 'Preparados', play: 'Jugando', results: 'Resultados',
 };
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -33,16 +35,37 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
   }
 }
 
+const Cinema = lazy(() => import('../engine/cinema'));
+
 function Stage() {
   const { node } = useStore(stage, (s) => s);
   const shadows = useShadows();
+  const rich = useStore(cinema, (s) => s.ok);
+  const alta = useStore(save, (s) => s.profile.settings.quality === 'alta');
   return (
     <Canvas className="stage" flat shadows={shadows ? 'percentage' : false} camera={{ fov: 50, near: 0.08, far: 340, position: [0, 1.5, 4] }}
       gl={{ antialias: true, powerPreference: 'high-performance', stencil: false }}>
       <AdaptiveQuality />
       <Suspense fallback={null}>{node}</Suspense>
+      {shadows && (rich || alta) && <Suspense fallback={null}><Cinema /></Suspense>}
     </Canvas>
   );
+}
+
+const WIPE_MS = 320;
+const isPlay = (s: Screen) => s.id === 'play' || s.id === 'results';
+/** Cortinilla al entrar y salir de la partida: el cambio de escena ocurre tapado. */
+function useCurtain(screen: Screen) {
+  const [shown, setShown] = useState(screen);
+  const [wipe, setWipe] = useState<{ n: number; mode: string } | null>(null);
+  const cut = screen === shown || (!isPlay(screen) && !isPlay(shown));
+  useEffect(() => {
+    if (cut) return setShown(screen);
+    setWipe((w) => ({ n: (w?.n ?? 0) + 1, mode: screen.id === 'play' ? screen.spec.mode : 'menu' }));
+    const swap = window.setTimeout(() => setShown(screen), WIPE_MS);
+    return () => clearTimeout(swap);
+  }, [screen]);
+  return { shown: cut ? screen : shown, wipe };
 }
 
 function Pops() {
@@ -62,6 +85,7 @@ function Current({ screen }: { screen: Screen }) {
     case 'avatar': return <AvatarScreen />;
     case 'progress': return <ProgressScreen />;
     case 'settings': return <SettingsScreen />;
+    case 'ready': return <Ready spec={screen.spec} title={screen.title} />;
     case 'play': return <Play key={screen.key} spec={screen.spec} />;
     case 'results': return <Results s={screen} />;
   }
@@ -69,7 +93,9 @@ function Current({ screen }: { screen: Screen }) {
 
 export default function TvApp() {
   const screen = useStore(app, (s) => s.screen);
+  const { shown, wipe } = useCurtain(screen);
   const phone = useStore(app, (s) => s.phone);
+  const direct = useStore(app, (s) => s.direct);
   const { ready, persistent } = useStore(save, (s) => s);
   const settings = useStore(save, (s) => s.profile.settings);
   const was = useRef(false);
@@ -99,17 +125,21 @@ export default function TvApp() {
   }, []);
   useEffect(() => audio.setVolumes(settings.music, settings.sfx), [settings.music, settings.sfx]);
   useEffect(() => {
-    if (phone && !was.current && screen.id === 'pair') go({ id: 'tutorial' });
+    // El móvil puede conectar antes de saberse quién sirve la pantalla: se espera a tener las dos cosas.
+    if (phone && direct === null && screen.id === 'pair') return;
+    // Si la sirve el móvil, el menú está allí: esta pantalla se queda diciendo que se elija en él.
+    if (phone && !was.current && screen.id === 'pair' && !direct) go({ id: 'tutorial' });
     was.current = phone;
-  }, [phone, screen.id]);
+  }, [phone, screen.id, direct]);
   useEffect(() => announceScreen(TITLES[screen.id]), [screen.id, phone]);
 
   if (!ready) return <div className="boot">KhameBox Fitness</div>;
   return (
     <Guard>
       <Stage />
-      <Current screen={screen} />
+      <Current screen={shown} />
       <Pops />
+      {wipe && <div key={wipe.n} className={`wipe ${wipe.mode}`} aria-hidden="true"><i /><i /><i /></div>}
       {!persistent && screen.id === 'home' && <p className="warnbar">Este navegador no permite guardar datos: tu progreso se perderá al cerrar.</p>}
     </Guard>
   );

@@ -5,7 +5,8 @@ import { Tracker } from '../mobile/tracker';
 import { decodePose, isNewer, type WireMessage } from '../net/protocol';
 import { Link } from '../net/socket';
 import { useEffect } from 'react';
-import { app } from './app';
+import { app, go } from './app';
+import { catalog, specFor } from './choices';
 
 let link: Link | null = null;
 let webcam: Tracker | null = null;
@@ -30,7 +31,17 @@ export const recalibrate = () => {
   app.set({ cal: null });
   toTracker({ t: 'cmd', a: 'recalibrate' });
 };
-export const announceScreen = (title: string) => link?.send({ t: 'screen', title });
+export const announceScreen = (title: string) => {
+  link?.send({ t: 'screen', title });
+  // Se manda cada vez: al volver de una partida puede haber mundos nuevos.
+  if (app.get().screen.id !== 'play') link?.send({ t: 'catalog', modes: catalog() });
+};
+function choose(mode: string, item: string) {
+  if (app.get().screen.id === 'play') return;
+  const spec = specFor(mode, item);
+  const title = catalog().find((m) => m.id === mode)?.items.find((i) => i.id === item)?.name;
+  if (spec && title) go({ id: 'ready', spec, title });
+}
 
 function receive(m: WireMessage) {
   switch (m.t) {
@@ -47,6 +58,7 @@ function receive(m: WireMessage) {
       break;
     case 'move': input.emit(m.m); break;
     case 'nav': input.nav(m.a); break;
+    case 'choose': choose(m.mode, m.item); break;
     case 'cal':
       input.legs = m.legs;
       app.set({ cal: m });

@@ -1,12 +1,20 @@
 import type { PoseLandmarker } from '@mediapipe/tasks-vision';
 import type { PoseFrame } from '../pose/types';
+import { openWide, type Facing } from './wide';
 
 /** Abre la cámara; en vertical el navegador entrega ya la imagen girada. */
-export async function openCamera(facing: 'user' | 'environment') {
+export async function openCamera(facing: Facing) {
+  if (facing === 'wide') return openWide();
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
-  return navigator.mediaDevices.getUserMedia({
+  const open = () => navigator.mediaDevices.getUserMedia({
     audio: false,
     video: { facingMode: facing, width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 } },
+  });
+  return open().catch(async (e: Error) => {
+    if (e.name !== 'NotReadableError') throw e;
+    // Al cambiar de lente, la anterior tarda un momento en quedar libre.
+    await new Promise((r) => setTimeout(r, 800));
+    return open();
   });
 }
 

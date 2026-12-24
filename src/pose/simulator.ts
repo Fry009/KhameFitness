@@ -3,6 +3,8 @@ import { restState, synthPose, type SynthState } from './synth';
 
 const PUNCH_SECONDS: Record<PunchType, number> = { jab: 0.34, cross: 0.4, hook: 0.46, uppercut: 0.46 };
 
+const JACK_SECONDS = 0.85;
+const WAVE_SECONDS = 1.3;
 const KICK_SECONDS: Record<KickType, number> = { front: 0.7, round: 0.8 };
 
 /** Anima un cuerpo paramétrico en el tiempo a partir de órdenes de alto nivel. */
@@ -36,6 +38,15 @@ export class BodyAnimator {
     s[side === 'L' ? 'kickL' : 'kickR'] = { type, p: 0 };
   }
 
+  /** Un salto de payaso completo. */
+  jack() {
+    if (this.jackP >= 1) this.jackP = 0;
+  }
+  wave() {
+    this.state.wave ??= 0;
+  }
+  private jackP = 1;
+
   knee(side: Hand) {
     this.kneeHold[side] = 0.4;
   }
@@ -49,6 +60,16 @@ export class BodyAnimator {
     s.armsUp = lerp(s.armsUp, g.armsUp, k);
     s.armsOut = lerp(s.armsOut, g.armsOut, k);
     s.guard = g.guard;
+    s.legsOut = 0;
+    if (this.jackP < 1) {
+      this.jackP = Math.min(1, this.jackP + dt / JACK_SECONDS);
+      const open = Math.sin(Math.PI * this.jackP);
+      s.armsUp = open ** 1.4;
+      s.armsOut = Math.sin(2 * Math.PI * Math.min(this.jackP, 1 - this.jackP)) * 0.6;
+      s.legsOut = open;
+      if (this.jackP === 1) s.armsUp = s.armsOut = 0;
+    }
+    if (s.wave !== null && (s.wave += dt / WAVE_SECONDS) >= 1) s.wave = null;
 
     let twist = g.twist;
     for (const hand of ['L', 'R'] as Hand[]) {

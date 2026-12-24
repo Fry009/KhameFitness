@@ -4,9 +4,13 @@ import * as THREE from 'three';
 import { useFighter } from '../characters/Avatar';
 import { save } from '../fitness/db';
 import { LM, type Hand } from '../pose/types';
+import { punchy } from './cinema';
 import { input } from './input';
 import { Debris, Spring } from './physics';
-import { useStore } from './store';
+import { Store, useStore } from './store';
+
+/** Se apaga solo si el equipo no llega: antes se pierde el posproceso que la nitidez. */
+export const cinema = new Store<{ ok: boolean }>({ ok: true });
 
 /** Baja la resolución si la TV no llega a ~50 fps y la recupera si sobra margen. */
 export function AdaptiveQuality() {
@@ -26,7 +30,8 @@ export function AdaptiveQuality() {
     if (++s.n < 90) return;
     const fps = s.n / s.t;
     s.t = s.n = 0;
-    if (fps < 45 && s.dpr > 0.5) {
+    if (fps < 45 && cinema.get().ok) cinema.set({ ok: false });
+    else if (fps < 45 && s.dpr > 0.5) {
       s.dpr = Math.max(0.5, s.dpr - 0.15);
       s.calm = 0;
       setDpr(s.dpr);
@@ -76,7 +81,7 @@ export function DebrisMesh({ debris }: { debris: Debris }) {
 
 export interface Placement { p: [number, number, number]; s?: number | [number, number, number]; r?: number; c?: string }
 /** Muchas copias de una forma con una sola llamada de dibujo. */
-export function Instances({ items, children }: { items: Placement[]; children: React.ReactNode }) {
+export function Instances({ items, shadow, children }: { items: Placement[]; shadow?: boolean; children: React.ReactNode }) {
   const ref = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const mesh = ref.current!;
@@ -93,7 +98,7 @@ export function Instances({ items, children }: { items: Placement[]; children: R
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
   }, [items]);
   return (
-    <instancedMesh key={items.length} ref={ref} args={[undefined, undefined, items.length]} frustumCulled={false}>
+    <instancedMesh key={items.length} ref={ref} args={[undefined, undefined, items.length]} frustumCulled={false} castShadow={shadow}>
       {children}
     </instancedMesh>
   );
@@ -106,6 +111,7 @@ export class Shake {
   hit(power: number) {
     if (!save.get().profile.settings.shake) return;
     this.side *= -1;
+    punchy.v = Math.min(1, Math.max(punchy.v, power * 2.2));
     this.spring.kick(power * 1.6 * this.side);
   }
   apply(camera: THREE.Camera, dt: number) {

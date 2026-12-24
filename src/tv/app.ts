@@ -17,6 +17,7 @@ export type PlaySpec =
 export type Screen =
   | { id: 'pair' } | { id: 'tutorial' } | { id: 'home' } | { id: 'boxing' } | { id: 'rhythm' } | { id: 'gym' } | { id: 'adventure' }
   | { id: 'avatar' } | { id: 'progress' } | { id: 'settings' }
+  | { id: 'ready'; spec: PlaySpec; title: string }
   | { id: 'play'; spec: PlaySpec; key: number }
   | { id: 'results'; record: WorkoutRecord; rewards: Rewards; spec: PlaySpec; lines: [string, string][]; headline: string };
 
@@ -31,11 +32,13 @@ interface AppState {
   /** El jugador está en el encuadre. */
   tracking: boolean;
   keyboard: boolean;
+  /** Esta pantalla la sirve el propio móvil. `null` hasta que el servidor lo dice. */
+  direct: boolean | null;
 }
 
 export const app = new Store<AppState>({
   screen: { id: 'pair' }, link: 'connecting', room: '', phone: false, latency: 0,
-  cal: null, tracking: false, keyboard: false,
+  cal: null, tracking: false, keyboard: false, direct: null,
 });
 
 export const go = (screen: Screen) => app.set({ screen });

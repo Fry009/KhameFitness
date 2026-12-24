@@ -17,6 +17,7 @@ function rim(m: THREE.MeshPhongMaterial, strength: number) {
       outgoingLight += mix(diffuseColor.rgb, vec3(0.85, 0.95, 1.0), 0.55) * rimEdge * rimPower * (0.45 + 0.55 * normal.y);
       #include <opaque_fragment>`);
   };
+  m.defines = { ...m.defines, KB_OWN_RIM: '' };
   m.customProgramCacheKey = () => 'rim';
 }
 

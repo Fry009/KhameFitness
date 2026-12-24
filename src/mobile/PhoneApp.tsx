@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../engine/store';
-import { native, nativeDevices, type NativeDevices } from '../net/native';
-import type { NavAction, WireMessage } from '../net/protocol';
+import { native, nativeDevices, shareTv, type NativeDevices } from '../net/native';
+import type { CatalogMode, NavAction, WireMessage } from '../net/protocol';
 import { Link, type LinkStatus } from '../net/socket';
 import { BodyAnimator } from '../pose/simulator';
 import type { Move, PoseFrame } from '../pose/types';
 import { CAL_TEXT, Silhouette } from '../ui/framing';
+import { Chooser } from './Chooser';
 import { loadDetector } from './detector';
 import { Tracker, type TrackerState } from './tracker';
+import { wideZoom, type Facing } from './wide';
 import './phone.css';
 
 const params = new URLSearchParams(location.search);
@@ -18,14 +20,20 @@ const describe = (m: Move) => {
   if (m.k === 'kick') return `Patada ${m.type === 'round' ? 'circular' : 'frontal'} ${m.side === 'L' ? 'izquierda' : 'derecha'}`;
   if (m.k === 'dodge') return m.dir < 0 ? 'Esquiva a la izquierda' : 'Esquiva a la derecha';
   if (m.k === 'knee') return `Rodilla ${m.side === 'L' ? 'izquierda' : 'derecha'}`;
-  return { squat: 'Sentadilla', armsUp: 'Brazos arriba', form: 'Corrige la técnica', step: 'Paso' }[m.k];
+  return { squat: 'Sentadilla', armsUp: 'Brazos arriba', jack: 'Salto de payaso', wave: '¡Onda Khame!', form: 'Corrige la técnica', step: 'Paso' }[m.k];
+};
+
+const LENS_KEY = 'kb-lente';
+const savedLens = (): Facing => {
+  const v = localStorage.getItem(LENS_KEY);
+  return v === 'environment' || v === 'wide' ? v : 'user';
 };
 
 const CAMERA_HELP: Partial<Record<TrackerState['camera'], string>> = {
   denied: 'No hay permiso para usar la cámara. Actívalo en los ajustes de la app o del navegador y vuelve a intentarlo.',
   missing: 'No se encuentra ninguna cámara en este dispositivo.',
   insecure: 'El navegador solo permite la cámara con conexión segura. Abre la dirección que empieza por https:// o usa la app de Android.',
-  failed: 'No se pudo abrir la cámara. Cierra otras apps que la estén usando e inténtalo de nuevo.',
+  failed: 'No se pudo abrir la cámara. Cierra otras apps que la estén usando e inténtalo de nuevo. Si tampoco va la cámara del móvil, reinícialo.',
   offline: 'Se cortó la conexión antes de cargar el detector. Comprueba el cable o la WiFi y reinténtalo.',
 };
 
@@ -87,6 +95,8 @@ function NativeConnect() {
   const [list, setList] = useState<NativeDevices>(nativeDevices);
   const [on, setOn] = useState(false);
   const [showBt, setShowBt] = useState(false);
+  const [url, setUrl] = useState<string | null>(null);
+  const [noWifi, setNoWifi] = useState(false);
   const tried = useRef(false);
   useEffect(() => {
     if (on) return;
@@ -104,11 +114,26 @@ function NativeConnect() {
       wifi(list.scanned.host, list.scanned.port);
     }
   }, [list]);
-  if (on) return <Controller room="LOCAL" onLeave={() => setOn(false)} />;
+  if (on) return <Controller room="LOCAL" share={url} onLeave={() => { setOn(false); setUrl(null); }} />;
+  const share = () => {
+    const at = shareTv();
+    setNoWifi(!at);
+    if (!at) return;
+    setUrl(at);
+    setOn(true);
+  };
   return (
     <Frame>
       <section className="ph-card">
         <AllInOne />
+        {native?.shareTv && (
+          <>
+            <h1>Juega en cualquier tele</h1>
+            <p>Sin instalar nada en ella: el juego sale de este móvil por la WiFi.</p>
+            <button className="ph-main" onClick={share}>Jugar en la tele</button>
+            {noWifi && <p role="alert"><b>Conecta el móvil a la misma WiFi que la tele y vuelve a pulsar.</b></p>}
+          </>
+        )}
         <h1>Elige tu pantalla</h1>
         <p>Abre KhameBox en la TV o en el PC, con el móvil en la misma red WiFi o conectado por cable al PC.</p>
         <div className="ph-list">
@@ -128,15 +153,58 @@ function NativeConnect() {
   );
 }
 
-function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
+const LG_TEXT: Record<string, string> = {
+  searching: 'Buscando la tele…', accept: 'Acepta en la tele con su mando.', done: 'Abriendo el juego en la tele…',
+  none: 'No encuentro ninguna tele LG encendida. Escribe la dirección en su navegador.', denied: 'La tele no dio permiso. Vuelve a intentarlo y acepta.',
+  error: 'La tele no ha respondido. Escribe la dirección en su navegador.',
+};
+/** Pasos para abrir el juego en la tele, mientras no se ha conectado. */
+function ShareCard({ url, onLeave }: { url: string; onLeave: () => void }) {
+  const [lg, setLg] = useState('idle');
+  useEffect(() => {
+    const id = window.setInterval(() => setLg(native?.lgState?.() ?? 'idle'), 500);
+    return () => clearInterval(id);
+  }, []);
+  const busy = lg === 'searching' || lg === 'accept';
+  return (
+    <section className="ph-card">
+      <h1>Abre esto en la tele</h1>
+      <ol className="ph-steps"><li>Enciende la tele, en la misma WiFi que el móvil.</li><li>Abre su navegador de internet.</li><li>Escribe esta dirección:</li></ol>
+      <p className="ph-url">{url}</p>
+      {native?.openLg && <button className="ph-main" disabled={busy} onClick={() => native!.openLg!()}>Tengo una tele LG: ábrelo solo</button>}
+      {LG_TEXT[lg] && <p role="status">{LG_TEXT[lg]}</p>}
+      <p>En cuanto se abra, aquí saldrá el menú para elegir juego. Deja la app abierta mientras juegas.</p>
+      <button className="ph-plain" onClick={onLeave}>Volver</button>
+    </section>
+  );
+}
+
+function Controller({ room, share, onLeave }: { room: string; share?: string | null; onLeave: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [link, setLink] = useState<LinkStatus>('connecting');
   const [peer, setPeer] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
   const [title, setTitle] = useState('');
+  const [modes, setModes] = useState<CatalogMode[]>([]);
+  const [choosing, setChoosing] = useState(true);
+  const [picked, setPicked] = useState('');
   const tracker = useMemo(() => new Tracker(() => video.current), []);
   const { camera, facing, cal, lastMove } = useStore(tracker.state, (s) => s);
   useWakeLock(camera === 'on');
+  const [zoom, setZoom] = useState<number | null>(null);
+  // En el navegador las lentes solo se conocen después de dar permiso.
+  useEffect(() => void wideZoom().then(setZoom), [camera]);
+  useEffect(() => {
+    const lens = savedLens();
+    void wideZoom().then((z) => {
+      if (tracker.state.get().camera === 'off' && (lens !== 'wide' || z)) tracker.state.set({ facing: lens });
+    });
+  }, [tracker]);
+  const pick = (lens: Facing) => {
+    localStorage.setItem(LENS_KEY, lens);
+    void tracker.start(lens);
+  };
+  const wideName = zoom ? `${zoom.toFixed(1).replace('.', ',')}×` : '';
 
   useEffect(() => {
     let rtt = 0;
@@ -164,7 +232,11 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
         else if (m.t === 'pong') {
           rtt = performance.now() - m.at;
           setLatency(Math.round(rtt / 2));
-        } else if (m.t === 'screen') setTitle(m.title);
+        } else if (m.t === 'screen') {
+          setTitle(m.title);
+          // Al acabar la partida se vuelve a ofrecer el menú.
+          if (m.title === 'Resultados') setChoosing(true);
+        } else if (m.t === 'catalog') setModes(m.modes);
         tracker.onMessage(m);
       },
     });
@@ -205,12 +277,23 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
       </Frame>
     );
   }
+  if (share && !peer && !modes.length) return <Frame status={status}><ShareCard url={share} onLeave={onLeave} /></Frame>;
+  const playing = title === 'Jugando';
+  const menu = choosing && peer && modes.length > 0 && !playing;
+  const choose = (mode: string, item: string, name: string) => {
+    tracker.link?.send({ t: 'choose', mode, item });
+    setPicked(name);
+    setChoosing(false);
+    // El toque vale como permiso: la cámara se abre sola con la lente de la última vez.
+    if (camera !== 'on' && camera !== 'starting') void tracker.start();
+  };
   // El navegador no repite una importación fallida: hay que recargar la página. La app lleva los archivos dentro.
   const retry = () => (native ? void tracker.start() : location.assign(`/movil?sala=${room}`));
   const help = CAMERA_HELP[camera];
   return (
     <Frame status={status}>
-      <section className={`ph-view ${camera === 'on' ? 'live' : ''}`}>
+      {menu && <Chooser modes={modes} onPick={choose} onClose={() => setChoosing(false)} />}
+      <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''}`}>
         <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} />
         <Skeleton tracker={tracker} mirror={facing === 'user'} />
         {camera === 'on' && !cal.done && <Silhouette className="ph-sil" />}
@@ -226,11 +309,20 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
             <p>{help ?? 'Vale en vertical o en horizontal. La imagen se analiza aquí mismo y nunca sale del móvil: a la TV solo llegan los movimientos.'}</p>
             {camera === 'offline'
               ? <button className="ph-main" disabled={link !== 'open'} onClick={retry}>{link === 'open' ? 'Reintentar' : 'Esperando conexión…'}</button>
-              : camera !== 'starting' && <button className="ph-main" onClick={() => tracker.start()}>Activar cámara</button>}
+              : camera !== 'starting' && (
+                <>
+                  <button className="ph-main" onClick={() => tracker.start()}>Activar cámara</button>
+                  {zoom && (facing === 'wide'
+                    ? <button onClick={() => pick('user')}>Usar la cámara frontal</button>
+                    : <button onClick={() => pick('wide')}>Usar gran angular {wideName}</button>)}
+                  {zoom && <p className="ph-tip">Con el gran angular cabes entero desde más cerca. Pon el móvil con la cámara de atrás mirando hacia ti y sigue el encuadre en la TV.</p>}
+                </>
+              )}
           </div>
         )}
       </section>
-      <section className="ph-pad">
+      <section hidden={menu} className="ph-pad">
+        {!playing && modes.length > 0 && peer && <button className="ph-main" onClick={() => setChoosing(true)}>{picked ? 'Elegir otro juego' : 'Elegir juego'}</button>}
         {native && state !== 'ok' && <button onClick={onLeave}>Elegir otra TV</button>}
         {title && <p className="ph-title">En la TV: {title}</p>}
         <div className="ph-remote">
@@ -246,9 +338,11 @@ function Controller({ room, onLeave }: { room: string; onLeave: () => void }) {
         </div>
         <div className="ph-row small">
           <button disabled={camera !== 'on'} onClick={() => tracker.recalibrate()}>Recalibrar</button>
-          <button disabled={camera !== 'on'} onClick={() => tracker.start(facing === 'user' ? 'environment' : 'user')}>
-            Cámara {facing === 'user' ? 'trasera' : 'frontal'}
-          </button>
+          {(['user', 'environment', ...(zoom ? ['wide' as const] : [])] as const).map((lens) => (
+            <button key={lens} disabled={camera === 'starting'} aria-pressed={facing === lens} onClick={() => pick(lens)}>
+              {lens === 'user' ? 'Frontal' : lens === 'environment' ? 'Trasera' : wideName}
+            </button>
+          ))}
         </div>
       </section>
     </Frame>

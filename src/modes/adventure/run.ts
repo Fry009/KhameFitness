@@ -6,6 +6,7 @@ import { buildLevel, type BossAttack, type Entity, type World } from './worlds';
 export type AdvEvent =
   | { e: 'coin'; ent: Entity } | { e: 'clear'; ent: Entity } | { e: 'crash'; ent: Entity } | { e: 'smash'; ent: Entity; blow: Blow }
   | { e: 'strike'; ent: Entity; blow: Blow; counter: boolean } | { e: 'enemyMiss'; ent: Entity } | { e: 'boss' } | { e: 'bossTelegraph'; attack: BossAttack } | { e: 'bossHit'; damage: number; blow: Blow }
+  | { e: 'charge'; n: number } | { e: 'wave'; at: number } | { e: 'noCharge' } | { e: 'learned' }
   | { e: 'bossMiss' } | { e: 'hurt' } | { e: 'evade' } | { e: 'bossDown' } | { e: 'over' };
 
 export interface Gear { damage: number; speed: number; hearts: number; magnet: boolean }
@@ -21,7 +22,12 @@ const MAX_SPEED = 6.2;
 export const REACH = 2.1;
 const LANE = 0.5;
 /** Cada golpe pega lo suyo, y las patadas por encima de cualquier puño. */
-export const BLOW_DAMAGE: Record<Blow, number> = { jab: 1, cross: 1.15, hook: 1.35, uppercut: 1.5, front: 2.1, round: 2.5 };
+export const BLOW_DAMAGE: Record<Blow, number> = { jab: 1, cross: 1.15, hook: 1.35, uppercut: 1.5, front: 2.1, round: 2.5, wave: 9 };
+/** Saltos de payaso que cargan la Onda Khame, y hasta dónde llega. */
+export const WAVE_CHARGE = 3;
+const WAVE_RANGE = 15;
+/** Si la lección se atasca, el combate sigue como siempre. */
+const LESSON_SECONDS = 45;
 /** Lo que tarda un enemigo en soltar el golpe desde que empieza a avisar. */
 const WIND_UP = 0.75;
 export type EnemyAttack = 'alto' | 'izquierda' | 'derecha';
@@ -49,6 +55,11 @@ export class AdventureRun {
   bossState: 'idle' | 'telegraph' | 'strike' | 'open' = 'idle';
   bossAttack: BossAttack = 'izquierda';
   bossT = 0;
+  /** Saltos acumulados para la Onda Khame. */
+  charge = 0;
+  /** Lección de la onda con el primer monstruo: mientras dura no ataca ni cae a puñetazos. */
+  lesson = false;
+  private lessonLeft = LESSON_SECONDS;
   over = false;
   time = 0;
   events: AdvEvent[] = [];
@@ -65,7 +76,7 @@ export class AdventureRun {
   private endTimer = 0;
   private rand: () => number;
 
-  constructor(readonly world: World, readonly gear: Gear, private legs = true, rand: () => number = Math.random) {
+  constructor(readonly world: World, readonly gear: Gear, private legs = true, rand: () => number = Math.random, private teach = false) {
     this.rand = rand;
     this.entities = buildLevel(world);
     this.hearts = gear.hearts;
@@ -93,15 +104,33 @@ export class AdventureRun {
   move(m: Move) {
     if (this.over || this.endTimer) return;
     if (m.k === 'knee' || m.k === 'kick') this.kneeAt = this.time;
+    if (m.k === 'jack') {
+      if (this.charge < WAVE_CHARGE) this.events.push({ e: 'charge', n: ++this.charge });
+      return;
+    }
     const blow = blowOf(m);
-    if (!blow || (m.k !== 'punch' && m.k !== 'kick')) return;
+    if (!blow || (m.k !== 'punch' && m.k !== 'kick' && m.k !== 'wave')) return;
+    const wave = m.k === 'wave';
+    if (wave) {
+      if (this.charge < WAVE_CHARGE) {
+        // En los menús o al estirarse también se juntan las manos: solo avisa si ya había empezado a cargar.
+        if (this.charge || this.lesson) this.events.push({ e: 'noCharge' });
+        return;
+      }
+      this.charge = 0;
+    }
     const counter = this.countering;
     const dmg = (0.6 + m.power * 0.7) * this.gear.damage * BLOW_DAMAGE[blow] * (counter ? 1.6 : 1);
     if (this.phase === 'run') {
-      const t = this.blocker ?? this.entities.find((e) => e.state === 'on' && (e.kind === 'crate' || e.kind === 'enemy' || e.kind === 'chest') && e.d - this.d < REACH + 0.6 && e.d > this.d - 0.5);
+      const t = this.blocker ?? this.entities.find((e) => e.state === 'on' && (e.kind === 'crate' || e.kind === 'enemy' || e.kind === 'chest') && e.d - this.d < (wave ? WAVE_RANGE : REACH + 0.6) && e.d > this.d - 0.5);
+      if (wave) this.events.push({ e: 'wave', at: t?.d ?? this.d + WAVE_RANGE });
       if (!t) return;
       // Las cajas y cofres cuentan golpes: una patada vale por dos.
-      t.hp -= t.kind === 'enemy' ? dmg : isKick(blow) ? 2 : 1;
+      t.hp -= t.kind === 'enemy' ? dmg : wave ? 9 : isKick(blow) ? 2 : 1;
+      if (this.lesson && t === this.blocker) {
+        if (wave) this.endLesson();
+        else t.hp = Math.max(t.hp, 0.5);
+      }
       // Los golpes fuertes le cortan el ataque; los flojos solo se lo retrasan.
       this.enemyTimer = Math.max(this.enemyTimer, BLOW_DAMAGE[blow] >= 1.35 ? 1.5 : WIND_UP + 0.05);
       this.counterUntil = -9;
@@ -121,10 +150,12 @@ export class AdventureRun {
     if (this.phase !== 'boss') return;
     // Solo encaja daño completo cuando está abierto; fuera de ahí se cubre.
     const open = this.bossState === 'open';
-    const d = dmg * (open ? 3.2 : 0.7);
+    // La onda atraviesa la defensa: vale la pena cargarla mientras se cubre.
+    const d = dmg * (wave ? (open ? 2.2 : 1.2) : open ? 3.2 : 0.7);
+    if (wave) this.events.push({ e: 'wave', at: this.world.length + 2.4 });
     this.bossHp = Math.max(0, this.bossHp - d);
     this.score += Math.round(d * 20);
-    this.events.push(open ? { e: 'bossHit', damage: d, blow } : { e: 'bossMiss' });
+    this.events.push(open || wave ? { e: 'bossHit', damage: d, blow } : { e: 'bossMiss' });
     if (this.bossHp <= 0) {
       this.phase = 'won';
       this.coins += 25;
@@ -132,6 +163,12 @@ export class AdventureRun {
       this.endTimer = 3.2;
       this.events.push({ e: 'bossDown' });
     }
+  }
+
+  private endLesson() {
+    this.lesson = this.teach = false;
+    this.enemyTimer = 2.4;
+    this.events.push({ e: 'learned' });
   }
 
   private hurt() {
@@ -164,7 +201,8 @@ export class AdventureRun {
     this.speed += (want - this.speed) * (1 - Math.exp(-dt / 0.35));
     if (this.blocker) {
       this.speed = 0;
-      if (this.blocker.kind === 'enemy' && (this.enemyTimer -= dt) <= 0) {
+      if (this.lesson && (this.lessonLeft -= dt) <= 0) this.lesson = this.teach = false;
+      if (this.blocker.kind === 'enemy' && !this.lesson && (this.enemyTimer -= dt) <= 0) {
         this.enemyTimer = 2.2;
         if (enemySafe(this.enemyAttack, body)) {
           this.counterUntil = this.time + 1.5;
@@ -185,6 +223,7 @@ export class AdventureRun {
         if (e.d - this.d < REACH && this.blocker !== e) {
           this.blocker = e;
           this.enemyTimer = 2.4;
+          this.lesson = this.teach && e.kind === 'enemy';
           this.d = Math.max(this.from, e.d - REACH);
         }
         continue;

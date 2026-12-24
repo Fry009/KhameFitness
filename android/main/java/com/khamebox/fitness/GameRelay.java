@@ -52,12 +52,14 @@ public final class GameRelay implements LocalServer.WebSocketHandler {
         }
     }
 
+    /** El juego lo muestra un navegador de la red (tele sin app) en vez de este aparato. */
+    public volatile boolean remoteScreen;
     private Peer tv;
     private Peer phone;
 
     @Override public void handle(LocalServer.Conn conn, Map<String, String> headers, byte[] head) throws IOException {
         String key = headers.get("sec-websocket-key");
-        if (key == null || !trusted(headers.get("origin"))) return;
+        if (key == null || !trusted(headers.get("origin"), headers.get("host"))) return;
         String accept;
         try {
             byte[] sha = MessageDigest.getInstance("SHA-1").digest((key + GUID).getBytes(StandardCharsets.ISO_8859_1));
@@ -78,10 +80,13 @@ public final class GameRelay implements LocalServer.WebSocketHandler {
     }
 
     /** Solo las propias apps (servidas desde 127.0.0.1): una web cualquiera de la red no puede colarse. */
-    private static boolean trusted(String origin) {
+    private boolean trusted(String origin, String host) {
         if (origin == null) return true;
         try {
-            return "127.0.0.1".equals(URI.create(origin).getHost());
+            URI from = URI.create(origin);
+            if ("127.0.0.1".equals(from.getHost())) return true;
+            // La página que sirve este mismo móvil. Solo con IP: un dominio ajeno que apunte aquí no vale.
+            return remoteScreen && from.getHost() != null && from.getHost().matches("\\d{1,3}(\\.\\d{1,3}){3}") && from.getAuthority().equals(host);
         } catch (IllegalArgumentException e) {
             return false;
         }
@@ -127,8 +132,9 @@ public final class GameRelay implements LocalServer.WebSocketHandler {
     private boolean join(Peer me, String hello) {
         if (!hello.contains("\"hello\"")) return false;
         me.tv = hello.contains("\"role\":\"tv\"");
-        if (me.tv && !me.conn.local) {
-            me.conn.close(); // nadie de fuera puede hacerse pasar por la pantalla
+        // Cada papel entra solo por donde le toca: así nadie de la red suplanta a la pantalla ni al jugador.
+        if (me.tv ? !me.conn.local && !remoteScreen : remoteScreen && !me.conn.local) {
+            me.conn.close();
             return false;
         }
         Peer old;

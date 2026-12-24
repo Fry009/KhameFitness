@@ -7,13 +7,14 @@ import { projectToImage } from '../pose/synth';
 import { neutralBody, type Move, type PoseFrame } from '../pose/types';
 import { Store } from '../engine/store';
 import { Detector, openCamera, toFrame } from './detector';
+import type { Facing } from './wide';
 
 /** El detector no se pudo descargar: es un fallo de conexión, no de la cámara. */
 class OfflineError extends Error {}
 
 export interface TrackerState {
   camera: 'off' | 'starting' | 'on' | 'denied' | 'missing' | 'insecure' | 'failed' | 'offline';
-  facing: 'user' | 'environment';
+  facing: Facing;
   cal: CalMessage;
   lastMove: Move | null;
 }
@@ -91,7 +92,13 @@ export class Tracker {
       ]);
       const video = this.video();
       if (run !== this.run || !video) return stream.getTracks().forEach((t) => t.stop());
-      stream.getVideoTracks()[0].onended = () => run === this.run && this.state.set({ camera: 'failed' });
+      const openedAt = performance.now();
+      stream.getVideoTracks()[0].onended = () => {
+        if (run !== this.run) return;
+        // La app suelta el gran angular al salir de ella: al volver se abre otra vez.
+        if (facing === 'wide' && performance.now() - openedAt > 3000) this.resume(run);
+        else this.state.set({ camera: 'failed' });
+      };
       video.srcObject = stream;
       await video.play();
       this.state.set({ camera: 'on' });
@@ -135,6 +142,17 @@ export class Tracker {
       this.state.set({ camera });
       this.setCal({ status: 'no-camera' });
     }
+  }
+
+  private resume(run: number) {
+    this.state.set({ camera: 'starting' });
+    const go = () => {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', go);
+      if (run === this.run) void this.start();
+    };
+    document.addEventListener('visibilitychange', go);
+    window.setTimeout(go, 400);
   }
 
   stop() {

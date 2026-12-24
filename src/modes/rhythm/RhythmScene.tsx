@@ -6,6 +6,8 @@ import type { Song } from '../../audio/songs';
 import { input } from '../../engine/input';
 import { Debris } from '../../engine/physics';
 import { DebrisMesh, FirstPersonGloves, Shake } from '../../engine/scene';
+import { Air } from '../../engine/ambience';
+import { Impact, ImpactMesh } from '../../engine/impact';
 import { HAZE, Park, Sky } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
@@ -41,7 +43,7 @@ function Tunnel({ song, lights }: { song: Song; lights: boolean }) {
   const floor = useRef<THREE.InstancedMesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   const o = useMemo(() => new THREE.Object3D(), []);
-  const tones = useMemo(() => ['#ff7fb0', '#ffffff', '#ffd23f'].map((c) => new THREE.Color(c)), []);
+  const tones = useMemo(() => ['#ff5fa0', '#59d8ff', '#ffc531'].map((c) => new THREE.Color(c).multiplyScalar(1.25)), []);
   useFrame(() => {
     const t = Math.max(0, audio.position());
     const beat = (t * song.bpm) / 60;
@@ -93,6 +95,7 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
   const walls = useRef<THREE.Group>(null);
   const debris = useMemo(() => new Debris(110, -0.5), []);
   const shake = useMemo(() => new Shake(), []);
+  const impact = useMemo(() => new Impact(), []);
   const o = useMemo(() => new THREE.Object3D(), []);
   const mark = useMemo(chevron, []);
   const from = useRef(0);
@@ -118,6 +121,7 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
         else {
           audio.fx(e.judge === 'perfecto' ? 'perfect' : 'good');
           audio.fx('hit', 0.35);
+          impact.hit(e.note.x, e.note.y, HIT_Z, e.judge === 'perfecto' ? 1 : 0.6, TINT[e.note.hand]);
           debris.burst(e.note.x, e.note.y, HIT_Z - 0.3, e.judge === 'perfecto' ? 12 : 6, 2.6, TINT[e.note.hand], 0.07);
         }
         pop(e.judge === 'perfecto' ? '¡Perfecto!' : e.judge === 'bien' ? 'Bien' : 'Fallo', e.judge === 'perfecto' ? 'great' : e.judge === 'bien' ? 'good' : 'bad', 420);
@@ -189,7 +193,7 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
         <group key={k}>
           <instancedMesh ref={(m) => { balls.current[k] = m; }} args={[undefined, undefined, POOL]} frustumCulled={false}>
             {k % 3 === 0 ? <icosahedronGeometry args={[0.2, 4]} /> : <cylinderGeometry args={[0.24, 0.24, 0.12, 24]} onUpdate={(g) => { if (!g.userData.t) { g.rotateX(Math.PI / 2); g.userData.t = 1; } }} />}
-            <meshLambertMaterial color={k < 3 ? LEFT : RIGHT} emissive={k < 3 ? LEFT : RIGHT} emissiveIntensity={0.15} />
+            <meshPhongMaterial color={k < 3 ? LEFT : RIGHT} emissive={k < 3 ? LEFT : RIGHT} emissiveIntensity={0.22} shininess={90} specular="#8a8a8a" />
           </instancedMesh>
           <instancedMesh ref={(m) => { marks.current[k] = m; }} args={[undefined, undefined, POOL]} frustumCulled={false} visible={k % 3 !== 0}>
             <primitive object={mark} attach="geometry" />
@@ -211,6 +215,8 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
           </group>
         ))}
       </group>
+      <Air kind="luces" />
+      <ImpactMesh impact={impact} />
       <DebrisMesh debris={debris} />
       <FirstPersonGloves tint={TINT} />
     </>

@@ -1,12 +1,12 @@
 import type { BodyState, Hand, KickMove, PunchMove } from '../../pose/types';
 import { clamp } from '../../pose/types';
-import { isKick, type Blow } from '../blows';
+import { isKick, type Strike } from '../blows';
 import type { Attack, Opponent } from './opponents';
 
 export type Phase = 'intro' | 'fight' | 'rest' | 'foeDown' | 'playerDown' | 'over';
 export type FoeState = 'idle' | 'telegraph' | 'strike' | 'recover' | 'block' | 'dodge' | 'stunned' | 'down';
 export type FightEvent =
-  | { e: 'hit'; power: number; counter: boolean; damage: number; hand: Hand; type: Blow; body: boolean }
+  | { e: 'hit'; power: number; counter: boolean; damage: number; hand: Hand; type: Strike; body: boolean }
   | { e: 'blocked' } | { e: 'whiff' } | { e: 'hurt'; damage: number; attack: Attack } | { e: 'guarded' } | { e: 'evaded' }
   | { e: 'telegraph'; attack: Attack } | { e: 'bell' } | { e: 'down'; who: 'foe' | 'player' } | { e: 'count'; n: number }
   | { e: 'up'; who: 'foe' | 'player' } | { e: 'over' };
@@ -23,10 +23,10 @@ export interface MatchOptions {
 }
 export type Outcome = 'KO' | 'KOT' | 'puntos' | 'nulo';
 
-const DAMAGE: Record<Blow, number> = { jab: 1.6, cross: 2.3, hook: 2.8, uppercut: 3.4, front: 3.8, round: 4.6 };
-const COST: Record<Blow, number> = { jab: 3, cross: 5, hook: 6.5, uppercut: 8, front: 10, round: 13 };
+const DAMAGE: Record<Strike, number> = { jab: 1.6, cross: 2.3, hook: 2.8, uppercut: 3.4, front: 3.8, round: 4.6 };
+const COST: Record<Strike, number> = { jab: 3, cross: 5, hook: 6.5, uppercut: 8, front: 10, round: 13 };
 /** Alcance lateral: cuánto puede apartarse el blanco sin que el golpe falle. */
-const WIDTH: Record<Blow, number> = { jab: 0.55, cross: 0.55, hook: 0.85, uppercut: 0.42, front: 0.5, round: 1 };
+const WIDTH: Record<Strike, number> = { jab: 0.55, cross: 0.55, hook: 0.85, uppercut: 0.42, front: 0.5, round: 1 };
 /** A partir de aquí el jugador pega agachado, por debajo de la guardia. */
 export const LOW = 0.42;
 const STRIKE_SECONDS = 0.24;
@@ -81,7 +81,7 @@ export class Match {
   private sequence: Attack[] = [];
   private roundDamage = { player: 0, foe: 0 };
   private comboTimer = 0;
-  private recent: Blow[] = [];
+  private recent: Strike[] = [];
   private readonly combos: Attack[][];
   private foeWillRise = false;
   private rand: () => number;
@@ -234,7 +234,7 @@ export class Match {
   }
 
   /** Golpe real del jugador, con la mano o con el pie. */
-  private strike(type: Blow, hand: Hand, power: number, body: BodyState) {
+  private strike(type: Strike, hand: Hand, power: number, body: BodyState) {
     if (this.phase === 'playerDown') {
       this.getUp += 1;
       return;

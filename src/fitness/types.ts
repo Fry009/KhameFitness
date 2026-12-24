@@ -77,6 +77,8 @@ export interface Profile {
   owned: string[];
   equipped: { gloves?: string; boots?: string; charm?: string };
   achievements: string[];
+  /** Lecciones ya superadas. */
+  learned: string[];
   records: Record<string, number>;
   /** Totales de por vida. */
   totals: Counters & { sessions: number; seconds: number };

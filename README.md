@@ -9,8 +9,23 @@ Videojuego 3D de boxeo, ritmo, gimnasio y aventura que se controla moviéndose d
 | | Captura | Pantalla | Conexión |
 |---|---|---|---|
 | **TV + móvil** | App móvil | App Android TV | WiFi, o Bluetooth si no hay red |
+| **Cualquier tele + móvil** | App móvil | Navegador de la tele | WiFi |
 | **PC + móvil** | App móvil o navegador | Navegador del PC | Cable USB, WiFi o Bluetooth |
 | **Tablet todo en uno** | Cámara selfie | La propia tablet | Ninguna |
+
+### En la tele sin instalar nada en ella
+
+Solo hace falta la app del móvil, y que los dos estén en la misma WiFi. El móvil sirve el juego y la tele lo abre en su navegador.
+
+1. Abre KhameBox en el móvil y pulsa **Jugar en la tele**.
+2. Abre el juego en la tele:
+   - **LG**: pulsa **Tengo una tele LG: ábrelo solo** y acepta el aviso que sale en la tele.
+   - **Otras**: abre el navegador de la tele y escribe la dirección que muestra el móvil, por ejemplo `192.168.0.20:8000`.
+3. Elige el juego en el móvil.
+4. Apóyalo bajo la tele, con la cámara hacia ti, y aléjate hasta que se te vea entero.
+5. Sale tu personaje, cuenta atrás de 5 segundos y a jugar.
+
+Al terminar la partida, el móvil vuelve a mostrar los juegos. Deja la app abierta mientras juegas. El navegador de la tele necesita WebGL 2 (2021 o posterior).
 
 ### TV + móvil
 
@@ -30,6 +45,16 @@ Sin WiFi: empareja ambos aparatos en los ajustes de Bluetooth y elige la TV en l
 
 Sin la app también vale el navegador del móvil: `http://localhost:8080/movil` con cable, o el QR con WiFi.
 
+### Poco espacio: gran angular 0,6×
+
+La app del móvil puede usar la lente gran angular trasera: pulsa **0,6×**, apoya el móvil con la cámara de atrás hacia ti y sigue el encuadre en la TV. Se cabe entero desde bastante más cerca. El botón solo aparece si el móvil deja abrir esa lente a otras apps; las cámaras frontales no suelen tenerla. Con la frontal, poner el móvil en vertical también ayuda.
+
+### Teles sin Android (LG webOS, Samsung Tizen)
+
+El APK de TV es solo para Android TV y Google TV. En las demás, juega [solo con el móvil](#en-la-tele-sin-instalar-nada-en-ella). También sirve el PC: con `npm run play` en marcha en el PC, abre en el navegador de la tele la dirección «Televisión» que muestra el servidor (por ejemplo `http://192.168.0.17:8080`). En el móvil, elige el PC en la app: entra en la última pantalla abierta. Hace falta un navegador de 2021 o posterior con WebGL 2.
+
+Si la tele va lenta, conecta el PC por HDMI y juega desde ahí.
+
 ### Tablet
 
 Instala `KhameBox-Movil.apk` y pulsa **Jugar en esta tablet**.
@@ -48,6 +73,15 @@ Instala `KhameBox-Movil.apk` y pulsa **Jugar en esta tablet**.
 - En la **aventura** los enemigos avisan antes de pegar. Esquivar da ventaja al siguiente golpe.
 
 Las patadas necesitan que la cámara vea las piernas.
+
+### Onda Khame
+
+Ataque especial de la **aventura**, el que más daño hace:
+
+1. **Carga**: tres saltos de payaso, abriendo piernas y subiendo los brazos por encima de la cabeza. Cada uno enciende un punto de energía.
+2. **Lanza**: empuja las dos manos juntas hacia delante.
+
+Alcanza desde lejos y atraviesa la guardia de los jefes. El entrenador la enseña con el primer enemigo.
 
 ## Compilar las apps
 
@@ -72,7 +106,7 @@ El servidor muestra dos direcciones: la de la pantalla (HTTP) y la del móvil (H
 
 Sin cámara:
 
-- **Probar con teclado**, en la pantalla de conexión. *Ver teclas* muestra los controles.
+- **Probar con teclado**, en la pantalla de conexión. *Ver teclas* muestra los controles. `T` hace un salto de payaso e `Y` lanza la Onda Khame.
 - `/movil?sala=CODIGO&sim=1` simula un jugador que pasa por la calibración y el reconocedor reales. Se maneja desde la consola: `__sim.punch('L', 'hook')`, `__sim.target.crouch = 1`.
 
 ## Arquitectura

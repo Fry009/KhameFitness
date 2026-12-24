@@ -50,6 +50,10 @@ public final class LocalServer implements Closeable {
     }
     public interface Info { String json(); }
 
+    /** Cámara nativa en /camera; solo para el propio aparato. */
+    public volatile WebSocketHandler camera;
+    /** Sirve también el juego a la red de casa, no solo el canal de datos. */
+    public volatile boolean shared;
     private final AssetManager assets;
     private final WebSocketHandler ws;
     private final Info info;
@@ -121,8 +125,12 @@ public final class LocalServer implements Closeable {
             return false;
         }
         // Desde la red solo se acepta el canal del juego; los archivos son para el propio aparato.
-        if (!c.local || !request[0].equals("GET")) {
+        if (!(c.local || shared) || !request[0].equals("GET")) {
             respond(c, 403, "text/plain", new byte[0], false);
+            return false;
+        }
+        if (path.equals("/camera") && camera != null && c.local) {
+            camera.handle(c, headers, head);
             return false;
         }
         if (path.equals("/api/info")) {

@@ -5,7 +5,7 @@ import { useStore, useTick } from '../engine/store';
 import { save, updateSettings } from '../fitness/db';
 import { totalPunches } from '../fitness/types';
 import { AdventureScene } from '../modes/adventure/AdventureScene';
-import { AdventureRun, gearOf } from '../modes/adventure/run';
+import { AdventureRun, gearOf, WAVE_CHARGE } from '../modes/adventure/run';
 import { WORLDS } from '../modes/adventure/worlds';
 import { BoxingScene } from '../modes/boxing/BoxingScene';
 import { attackKind, attackSide, Match } from '../modes/boxing/match';
@@ -223,7 +223,7 @@ const BOSS_CUE = { barrido: 'Agáchate', izquierda: 'A la derecha', derecha: 'A 
 
 function Adventure({ spec }: { spec: Of<'adventure'> }) {
   const world = useMemo(() => WORLDS.find((w) => w.id === spec.world)!, [spec.world]);
-  const [run] = useState(() => new AdventureRun(world, gearOf(save.get().profile.equipped), input.source !== 'phone' || input.legs));
+  const [run] = useState(() => new AdventureRun(world, gearOf(save.get().profile.equipped), input.source !== 'phone' || input.legs, undefined, !save.get().profile.learned.includes('onda')));
   const session = useSession('adventure', spec);
   const over = () => session.finish({
     title: world.name, score: run.score, won: run.phase === 'won', coins: run.coins,
@@ -237,10 +237,12 @@ function Adventure({ spec }: { spec: Of<'adventure'> }) {
   const near = next && next.d - run.d < 8 ? next : null;
   let cue = '';
   if (run.phase === 'boss') cue = run.bossState === 'telegraph' ? BOSS_CUE[run.bossAttack] : run.bossState === 'open' ? '¡Golpea!' : '';
+  else if (run.lesson) cue = run.charge < WAVE_CHARGE ? 'Salta abriendo brazos y piernas' : '¡Manos juntas al frente!';
   else if (run.enemyWind > 0) cue = ENEMY_CUE[run.enemyAttack];
   else if (run.countering) cue = '¡Golpea ya!';
   else if (near) cue = { beam: 'Agáchate', hurdle: '¡Rodilla arriba!', wall: near.lane > 0 ? 'A la derecha' : 'A la izquierda', crate: '¡Rómpela! La patada vale doble', enemy: '¡Golpea o patea!', chest: '¡Ábrelo a golpes!', coin: '' }[near.kind];
   else if (run.phase === 'run' && run.speed < 0.4) cue = 'Corre en el sitio';
+  if (!cue && run.charge >= WAVE_CHARGE) cue = '¡Onda lista! Manos juntas al frente';
   return (
     <>
       <div className="adv-top">
@@ -250,6 +252,18 @@ function Adventure({ spec }: { spec: Of<'adventure'> }) {
           : <div className="way boss"><Bar v={run.bossHp / world.boss.hp} className="hp" /><span>{world.boss.name}</span></div>}
         <div className="coins">{run.coins}</div>
       </div>
+      <div className={`energy ${run.charge >= WAVE_CHARGE ? 'full' : ''}`} aria-label={`Onda Khame: ${run.charge} de ${WAVE_CHARGE}`}>
+        <span>Onda Khame</span>{Array.from({ length: WAVE_CHARGE }, (_, i) => <i key={i} className={i < run.charge ? 'on' : ''} />)}
+      </div>
+      {run.lesson && (
+        <section className="lesson">
+          <h2>Aprende la Onda Khame</h2>
+          <ol>
+            <li className={run.charge >= WAVE_CHARGE ? 'done' : 'now'}><b>3 saltos de payaso</b><span>Abre brazos y piernas a la vez para cargar energía.</span></li>
+            <li className={run.charge >= WAVE_CHARGE ? 'now' : ''}><b>¡Suelta la onda!</b><span>Junta las manos en la cadera y estíralas de golpe hacia la pantalla.</span></li>
+          </ol>
+        </section>
+      )}
       {cue && <div className={`cue ${cue.startsWith('¡Golpea') ? 'go' : ''}`}>{cue}</div>}
       <Fit session={session} />
     </>

@@ -209,6 +209,12 @@ class AudioEngine {
       case 'perfect': notes([84, 91], 0.045); break;
       case 'good': notes([79], 0.06); break;
       case 'miss': this.tone(o, 120, t, 0.16, 0.25, 'triangle', 0.004, undefined, 70); break;
+      case 'charge': this.tone(o, 220 + power * 440, t, 0.4, 0.22, 'sawtooth', 0.02, 2400, 330 + power * 760); break;
+      case 'wave':
+        this.tone(o, 900, t, 0.9, 0.34, 'sawtooth', 0.01, 3200, 90);
+        this.tone(o, 70, t, 0.9, 0.5, 'triangle', 0.01);
+        this.burst(o, t, 0.8, 1800, 0.4, 'bandpass');
+        break;
       case 'coin': notes([88, 93], 0.06, 'square', 0.08); break;
       case 'break': this.burst(o, t, 0.28, 1400, 0.6, 'lowpass'); break;
       case 'rep': notes([72, 79], 0.07); break;
@@ -227,7 +233,7 @@ class AudioEngine {
 
 export type Sfx =
   | 'hit' | 'whoosh' | 'block' | 'hurt' | 'bell' | 'perfect' | 'good' | 'miss' | 'coin' | 'break'
-  | 'rep' | 'tick' | 'go' | 'win' | 'lose' | 'move' | 'ok' | 'crowd';
+  | 'rep' | 'tick' | 'go' | 'win' | 'lose' | 'move' | 'ok' | 'crowd' | 'charge' | 'wave';
 
 export const audio = new AudioEngine();
 

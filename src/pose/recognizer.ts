@@ -71,6 +71,11 @@ export class Recognizer {
   private lastStep: Hand | null = null;
   private stepTimes: number[] = [];
   private armsWereUp = false;
+  /** Un salto cuenta una vez; hay que bajar las manos para el siguiente. */
+  private jackReady = true;
+  /** Última vez que las dos manos estaban juntas y recogidas: el principio de la onda. */
+  private gatheredAt = -1e9;
+  private waveUntil = 0;
   private hintAt: Partial<Record<FormHint, number>> = {};
 
   constructor(public cal: Calibration) {}
@@ -290,6 +295,7 @@ export class Recognizer {
     if (up && !this.armsWereUp) this.out.push({ k: 'armsUp' });
     this.armsWereUp = up;
 
+    this.updateSpecial(f, up, sy);
     const bent = this.elbowAngle(f, 'L') < 115 && this.elbowAngle(f, 'R') < 115;
     const near = (w: V3) => Math.abs(w[0] - nose[0]) < 0.3;
     const high = (w: V3) => w[1] < sy + 0.06 && w[1] > nose[1] - 0.2;
@@ -297,6 +303,36 @@ export class Recognizer {
     if (bent && !up && high(wl) && high(wr) && near(wl) && near(wr)) body.guard = 'high';
     else if (bent && low(wl) && low(wr) && near(wl) && near(wr)) body.guard = 'low';
     else body.guard = 'none';
+  }
+
+  /** Distancia entre las muñecas. */
+  private handGap(f: PoseFrame) {
+    const [a, b] = [this.p(f, LM.wristL), this.p(f, LM.wristR)];
+    return Math.hypot(a[0] - b[0], a[1] - b[1], (a[2] - b[2]) * 0.6);
+  }
+
+  private updateSpecial(f: PoseFrame, up: boolean, sy: number) {
+    const wl = this.p(f, LM.wristL);
+    const wr = this.p(f, LM.wristR);
+    const feet = [LM.ankleL, LM.ankleR];
+    const seen = this.cal.legs && feet.every((i) => f.world[i * 4 + 3] > 0.4);
+    // Sin piernas a la vista basta con los brazos: el salto se da por bueno.
+    const apart = !seen || Math.abs(f.world[feet[0] * 4] - f.world[feet[1] * 4]) > 0.46;
+    if (up && apart && this.jackReady) {
+      this.jackReady = false;
+      this.out.push({ k: 'jack' });
+    } else if (Math.min(wl[1], wr[1]) > this.p(f, LM.nose)[1] + 0.06) this.jackReady = true; // vale con volver a la guardia
+
+    const [el, er] = [this.elbowAngle(f, 'L'), this.elbowAngle(f, 'R')];
+    const together = this.handGap(f) < 0.27;
+    const middle = (w: V3) => w[1] > sy - 0.22 && w[1] < 0.02;
+    if (!together || !middle(wl) || !middle(wr)) return;
+    if (el < 118 && er < 118) this.gatheredAt = f.t;
+    else if (el > 135 && er > 135 && f.t - this.gatheredAt < 700 && f.t > this.waveUntil) {
+      this.waveUntil = f.t + 900;
+      this.gatheredAt = -1e9;
+      this.out.push({ k: 'wave', power: clamp((Math.max(this.arms[0].peak, this.arms[1].peak) - 1) / 5, 0.4, 1) });
+    }
   }
 
   private updateArm(arm: Arm, f: PoseFrame) {
@@ -381,6 +417,11 @@ export class Recognizer {
     // Si suben las dos manos a la vez es guardia o brazos arriba, aunque una vaya algo retrasada.
     const mateUp = Math.max(0, ...other.history.filter((h) => h.t >= strike[0].t - 80).map((h) => -h.v[1]));
     if (up > 0.45 && mateUp > 0.4 * arm.peak * up) return null;
+
+    // Las dos manos juntas y a la vez hacia delante son la onda, no dos puñetazos.
+    const mate = other.history[other.history.length - 1];
+    const mateOut = Math.max(0, ...other.history.filter((h) => h.t >= strike[0].t - 60).map((h) => -h.v[2]));
+    if (mate && f.t - mate.t < 80 && mateOut > 0.5 * arm.peak * Math.max(0.3, forward) && this.handGap(f) < 0.3) return null;
 
     const elbow = this.elbowAngle(f, arm.hand);
     if (up > 0.6 && up > forward && elbow < 145) {

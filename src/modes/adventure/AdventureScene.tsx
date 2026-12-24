@@ -1,20 +1,42 @@
 import { useFrame, useLoader } from '@react-three/fiber';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { audio, say } from '../../audio/audio';
 import { BACKGROUND, seeded } from '../../audio/songs';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
-import { DebrisMesh, FirstPersonGloves, Instances, Shake, type Placement } from '../../engine/scene';
+import { DebrisMesh, FirstPersonGloves, Instances, Shake, useShadows, type Placement } from '../../engine/scene';
+import { Air, Horizon, Tufts, type AIR } from '../../engine/ambience';
 import { Impact, ImpactMesh } from '../../engine/impact';
+import { grain } from '../../engine/shading';
 import { Park, Sky, toy } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
 import { BLOW_NAMES, isKick } from '../blows';
-import type { AdventureRun } from './run';
+import { Avatar } from '../../characters/Avatar';
+import { WaveFx, WaveMesh } from '../../engine/wave';
+import { updateProfile } from '../../fitness/db';
+import { BodyAnimator } from '../../pose/simulator';
+import { COACH } from '../gym/GymScene';
+import { WAVE_CHARGE, type AdventureRun } from './run';
 import type { Entity, World } from './worlds';
+
+// Se descarga en el menú: al entrar en un mundo el decorado ya está.
+useLoader.preload(GLTFLoader, '/models/props.glb');
+
+/** Aire y vegetación de cada mundo. */
+const MOOD: Record<World['scenery'], { air: keyof typeof AIR; tufts?: [string, string]; path: number }> = {
+  bosque: { air: 'polen', tufts: ['#5fb53a', '#c8f27a'], path: 0.3 },
+  templo: { air: 'arena', tufts: ['#c9a85a', '#f6e2a0'], path: 0.26 },
+  cueva: { air: 'cristal', tufts: ['#4a56b5', '#8df0ff'], path: 0.3 },
+  volcan: { air: 'ascuas', tufts: ['#7d4038', '#ff9a4a'], path: 0.4 },
+  ciudad: { air: 'luces', path: 0.12 },
+  futuro: { air: 'datos', path: 0.06 },
+};
+const blend = (a: string, b: string, t: number) => `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
 
 const LANE_X = 1.15;
 const AHEAD = 60;
@@ -44,7 +66,7 @@ function Scenery({ world }: { world: World }) {
   return (
     <>
       {parts.map(({ list, mesh }) => (
-        <Instances key={mesh.uuid} items={list === 'a' ? a : c}>
+        <Instances key={mesh.uuid} items={list === 'a' ? a : c} shadow>
           <primitive object={mesh.geometry} attach="geometry" dispose={null} />
           <primitive object={mesh.material} attach="material" />
         </Instances>
@@ -53,25 +75,52 @@ function Scenery({ world }: { world: World }) {
   );
 }
 
-function Creature({ color, scale = 1 }: { color: string; scale?: number }) {
+/** Caja de juguete con los cantos redondeados. */
+function Block({ size, color, at, spin, r = 0.07 }: { size: [number, number, number]; color: string; at?: [number, number, number]; spin?: number; r?: number }) {
+  const geo = useMemo(() => new RoundedBoxGeometry(...size, 3, Math.min(r, Math.min(...size) / 2.1)), [size.join(), r]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} position={at} rotation-z={spin ?? 0} castShadow receiveShadow><meshPhongMaterial color={color} shininess={22} specular="#262626" /></mesh>;
+}
+
+/** Sombra de contacto barata: también ancla los objetos al suelo en una tele, donde no hay sombras reales. */
+const Contact = ({ r = 0.8 }: { r?: number }) => (
+  <mesh rotation-x={-Math.PI / 2} position-y={0.02}><circleGeometry args={[r, 28]} /><meshBasicMaterial color="#10261a" transparent opacity={0.22} depthWrite={false} /></mesh>
+);
+
+/** Bicho de cada mundo: barriga clara, cejas de enfado y dos puños con los que avisa del golpe. */
+function Creature({ color, scale = 1, fists }: { color: string; scale?: number; fists: RefObject<THREE.Group | null>[] }) {
+  const [light, dark] = useMemo(() => [
+    `#${new THREE.Color(color).lerp(new THREE.Color('#fff3df'), 0.55).getHexString()}`,
+    `#${new THREE.Color(color).multiplyScalar(0.55).getHexString()}`,
+  ], [color]);
   return (
     <group scale={scale}>
-      <mesh position-y={0.62} scale={[1, 0.92, 0.9]}><sphereGeometry args={[0.5, 20, 16]} /><meshLambertMaterial color={color} /></mesh>
-      {[-1, 1].map((k) => (
+      <mesh position-y={0.62} scale={[1, 0.95, 0.9]} castShadow><sphereGeometry args={[0.5, 28, 22]} /><meshPhongMaterial color={color} shininess={40} specular="#333333" /></mesh>
+      <mesh position={[0, 0.47, 0.13]} scale={[0.8, 0.72, 0.72]}><sphereGeometry args={[0.46, 24, 18]} /><meshPhongMaterial color={light} shininess={20} specular="#222222" /></mesh>
+      {[-1, 1].map((k, i) => (
         <group key={k}>
-          <mesh position={[k * 0.18, 0.78, 0.4]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.13, 12, 10]} /><meshLambertMaterial color="#fffaf0" /></mesh>
-          <mesh position={[k * 0.16, 0.77, 0.475]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.06, 10, 8]} /><meshLambertMaterial color="#1d1a1f" /></mesh>
-          <mesh position={[k * 0.18, 0.96, 0.4]} rotation-z={k * 0.45}><boxGeometry args={[0.22, 0.05, 0.08]} /><meshLambertMaterial color="#1d1a1f" /></mesh>
-          <mesh position={[k * 0.25, 0.12, 0.08]}><sphereGeometry args={[0.15, 10, 8]} /><meshLambertMaterial color="#1d1a1f" /></mesh>
+          <mesh position={[k * 0.17, 0.82, 0.39]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.13, 18, 14]} /><meshPhongMaterial color="#ffffff" shininess={90} /></mesh>
+          <mesh position={[k * 0.145, 0.81, 0.452]} scale={[1, 1.2, 0.5]}><sphereGeometry args={[0.068, 14, 12]} /><meshPhongMaterial color="#1d1a1f" shininess={120} specular="#888888" /></mesh>
+          <mesh position={[k * 0.145 + 0.024, 0.845, 0.487]}><sphereGeometry args={[0.018, 8, 6]} /><meshBasicMaterial color="#ffffff" /></mesh>
+          <mesh position={[k * 0.17, 0.985, 0.42]} rotation-z={Math.PI / 2 + k * 0.45}><capsuleGeometry args={[0.034, 0.17, 4, 10]} /><meshPhongMaterial color={dark} /></mesh>
+          <mesh position={[k * 0.33, 0.68, 0.34]} scale={[1, 0.7, 0.35]}><sphereGeometry args={[0.07, 12, 8]} /><meshLambertMaterial color="#ff8f8f" /></mesh>
+          <mesh position={[k * 0.24, 1.07, 0]} rotation-z={-k * 0.4} castShadow><coneGeometry args={[0.09, 0.24, 12]} /><meshPhongMaterial color={light} /></mesh>
+          <mesh position={[k * 0.22, 0.1, 0.1]} scale={[1, 0.75, 1.3]} castShadow><sphereGeometry args={[0.15, 14, 10]} /><meshPhongMaterial color={dark} shininess={40} /></mesh>
+          <mesh position={[k * 0.07, 0.505, 0.475]} rotation-x={Math.PI}><coneGeometry args={[0.026, 0.07, 8]} /><meshBasicMaterial color="#ffffff" /></mesh>
+          <group ref={fists[i]} position={[k * 0.56, 0.5, 0.2]}>
+            <mesh castShadow><sphereGeometry args={[0.17, 18, 14]} /><meshPhongMaterial color="#ffc531" shininess={80} specular="#555555" /></mesh>
+            <mesh position={[-k * 0.06, 0.08, 0.1]}><sphereGeometry args={[0.07, 12, 8]} /><meshPhongMaterial color="#ffc531" shininess={80} specular="#555555" /></mesh>
+          </group>
         </group>
       ))}
-      <mesh position={[0, 0.5, 0.42]} rotation-x={-0.2}><boxGeometry args={[0.24, 0.06, 0.06]} /><meshLambertMaterial color="#1d1a1f" /></mesh>
+      <mesh position={[0, 0.55, 0.455]} rotation-z={Math.PI / 2}><capsuleGeometry args={[0.032, 0.2, 4, 10]} /><meshBasicMaterial color="#4a1420" /></mesh>
     </group>
   );
 }
 
 function EntityView({ e, run, world, wobble }: { e: Entity; run: AdventureRun; world: World; wobble: Map<number, Spring> }) {
   const ref = useRef<THREE.Group>(null);
+  const fists = [useRef<THREE.Group>(null), useRef<THREE.Group>(null)];
   useFrame(({ clock }, dt) => {
     const g = ref.current!;
     const t = clock.elapsedTime + e.id;
@@ -87,6 +136,13 @@ function EntityView({ e, run, world, wobble }: { e: Entity; run: AdventureRun; w
       g.position.x = side * w * 0.5;
       g.position.y += side ? 0 : w * 0.35;
       g.position.z = -e.d - s * 0.3 - w * 0.25 + lunge * 0.9;
+      // Sube el puño del lado por el que va a pegar; los dos si viene de frente.
+      fists.forEach((f, i) => {
+        const on = side === 0 || side === (i ? 1 : -1) ? w : 0;
+        const k = i ? 1 : -1;
+        f.current!.position.set(k * (0.56 - lunge * on * 0.3), 0.5 + on * 0.5 + Math.sin(t * 5 + i) * 0.03, 0.2 - on * 0.15 + lunge * on * 0.75);
+        f.current!.scale.setScalar(1 + on * 0.45);
+      });
     }
     g.visible = e.state === 'on' || e.kind === 'beam' || e.kind === 'hurdle' || e.kind === 'wall';
   });
@@ -95,38 +151,42 @@ function EntityView({ e, run, world, wobble }: { e: Entity; run: AdventureRun; w
   switch (e.kind) {
     case 'beam': return (
       <group ref={ref} position-z={z}>
-        <mesh position-y={1.62}><boxGeometry args={[4.4, 0.5, 0.4]} /><meshLambertMaterial color={prop2} /></mesh>
+        <Block at={[0, 1.62, 0]} size={[4.4, 0.5, 0.4]} color={prop2} r={0.14} />
         <mesh position={[0, 1.36, 0.21]}><boxGeometry args={[4.4, 0.08, 0.02]} /><meshBasicMaterial color="#ffc531" /></mesh>
-        {[-2, 2].map((x) => <mesh key={x} position={[x, 0.95, 0]}><boxGeometry args={[0.3, 1.9, 0.3]} /><meshLambertMaterial color={prop} /></mesh>)}
+        {[-2, 2].map((x) => <Block key={x} at={[x, 0.95, 0]} size={[0.3, 1.9, 0.3]} color={prop} />)}
       </group>
     );
     case 'hurdle': return (
       <group ref={ref} position-z={z}>
-        <mesh position-y={0.24} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.24, 0.24, 3.6, 12]} /><meshLambertMaterial color={prop2} /></mesh>
+        <mesh position-y={0.24} rotation-z={Math.PI / 2} castShadow><capsuleGeometry args={[0.24, 3.3, 6, 18]} /><meshPhongMaterial color={prop2} shininess={18} specular="#222222" /></mesh>
         <mesh position-y={0.24} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.255, 0.255, 0.5, 12]} /><meshBasicMaterial color="#ffc531" /></mesh>
       </group>
     );
     case 'wall': return (
       <group ref={ref} position={[-e.lane * 0.85, 0, z]}>
-        <mesh position-y={1.1}><boxGeometry args={[2.3, 2.2, 0.5]} /><meshLambertMaterial color={prop} /></mesh>
+        <Block at={[0, 1.1, 0]} size={[2.3, 2.2, 0.5]} color={prop} r={0.16} />
         <mesh position={[0, 1.2, 0.26]} rotation-z={e.lane > 0 ? -Math.PI / 2 : Math.PI / 2}><coneGeometry args={[0.45, 0.8, 3]} /><meshBasicMaterial color="#ffc531" /></mesh>
       </group>
     );
     case 'crate': return (
       <group ref={ref} position-z={z}>
-        <mesh position-y={0.75}><boxGeometry args={[1.5, 1.5, 1]} /><meshLambertMaterial color="#c08a4a" /></mesh>
-        {[-0.62, 0.62].map((x) => <mesh key={x} position={[x, 0.75, 0.02]}><boxGeometry args={[0.18, 1.54, 1.04]} /><meshLambertMaterial color="#8a5a2c" /></mesh>)}
+        <Contact r={0.95} />
+        <Block at={[0, 0.75, 0]} size={[1.5, 1.5, 1]} color="#c98f4c" />
+        {[-0.62, 0.62].map((x) => <Block key={x} at={[x, 0.75, 0.02]} size={[0.2, 1.56, 1.06]} color="#8f5d2e" r={0.05} />)}
+        {[0.13, 1.37].map((y) => <Block key={y} at={[0, y, 0.02]} size={[1.3, 0.18, 1.06]} color="#a06a35" r={0.05} />)}
         <mesh position={[0, 0.75, 0.52]}><ringGeometry args={[0.2, 0.29, 24]} /><meshBasicMaterial color="#e5383b" /></mesh>
       </group>
     );
     case 'chest': return (
       <group ref={ref} position-z={z}>
-        <mesh position-y={0.4}><boxGeometry args={[1.5, 0.8, 0.9]} /><meshLambertMaterial color="#a4432f" /></mesh>
+        <Contact r={0.95} />
+        <Block at={[0, 0.4, 0]} size={[1.5, 0.8, 0.9]} color="#a4432f" />
+        {[-0.5, 0.5].map((x) => <Block key={x} at={[x, 0.42, 0]} size={[0.14, 0.86, 0.95]} color="#ffc531" r={0.04} />)}
         <mesh position-y={0.8} rotation-z={Math.PI / 2}><cylinderGeometry args={[0.45, 0.45, 1.5, 16, 1, false, 0, Math.PI]} /><meshLambertMaterial color="#c0553c" /></mesh>
         <mesh position={[0, 0.75, 0.47]}><boxGeometry args={[0.28, 0.32, 0.06]} /><meshLambertMaterial color="#ffc531" /></mesh>
       </group>
     );
-    case 'enemy': return <group ref={ref} position-z={z}><Creature color={world.enemy.color} scale={1.35} /></group>;
+    case 'enemy': return <group ref={ref} position-z={z}><Contact /><Creature color={world.enemy.color} scale={1.35} fists={fists} /></group>;
     default: return <group ref={ref} />;
   }
 }
@@ -213,8 +273,8 @@ function Coins({ run }: { run: AdventureRun }) {
   });
   return (
     <instancedMesh ref={ref} args={[undefined, undefined, coins.length]} frustumCulled={false}>
-      <cylinderGeometry args={[0.2, 0.2, 0.05, 16]} />
-      <meshLambertMaterial color="#ffc531" emissive="#c98a00" emissiveIntensity={0.4} />
+      <cylinderGeometry args={[0.2, 0.2, 0.055, 24]} />
+      <meshPhongMaterial color="#ffc531" emissive="#c98a00" emissiveIntensity={0.55} shininess={130} specular="#ffffff" />
     </instancedMesh>
   );
 }
@@ -229,6 +289,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
   const [near, setNear] = useState<Entity[]>([]);
   const bob = useRef(0);
   const impact = useMemo(() => new Impact(), []);
+  const wave = useMemo(() => new WaveFx(), []);
 
   useEffect(() => {
     audio.play({ ...BACKGROUND.adventure, id: `adv-${world.id}`, seed: world.seed, root: 42 + (world.seed % 8) });
@@ -241,12 +302,28 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
     for (const e of run.drain()) {
       switch (e.e) {
         case 'coin': audio.fx('coin'); break;
+        case 'charge':
+          audio.fx('charge', e.n / WAVE_CHARGE);
+          pop(e.n < WAVE_CHARGE ? `¡Energía ${e.n}!` : '¡Onda lista!', e.n < WAVE_CHARGE ? 'good' : 'great', 700);
+          if (e.n === WAVE_CHARGE) say('¡Ahora, manos juntas al frente!', voice);
+          break;
+        case 'noCharge': pop(`Faltan ${WAVE_CHARGE - run.charge} saltos`, 'info', 800); break;
+        case 'wave':
+          audio.fx('wave');
+          wave.fire(e.at);
+          shake.hit(0.45);
+          pop('¡Onda Khame!', 'great', 1100);
+          break;
+        case 'learned':
+          updateProfile({ learned: [...save.get().profile.learned, 'onda'] });
+          say('¡Perfecto! Úsala cuando quieras: hace mucho más daño.', voice);
+          break;
         case 'clear': audio.fx('rep'); pop('¡Superado!', 'great', 600); break;
         case 'crash': audio.fx('break'); shake.hit(0.7); break;
         case 'strike': {
           audio.fx('hit', isKick(e.blow) ? 0.95 : 0.6);
           shake.hit(isKick(e.blow) ? 0.22 : 0.08);
-          impact.hit(0, isKick(e.blow) ? 0.85 : 1.1, -e.ent.d + 0.6, isKick(e.blow) ? 1.2 : 0.75);
+          impact.hit(0, isKick(e.blow) ? 0.85 : 1.1, -e.ent.d + 0.6, isKick(e.blow) ? 1.2 : 0.75, e.counter ? '#ffd23f' : '#ffb35c');
           pop(e.counter ? `¡Contra! ${BLOW_NAMES[e.blow]}` : BLOW_NAMES[e.blow], e.counter ? 'great' : 'good', 500);
           const s = wobble.get(e.ent.id) ?? new Spring(150, 9);
           s.kick(isKick(e.blow) ? 9 : 5);
@@ -257,6 +334,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
           audio.fx('break');
           audio.fx('coin');
           shake.hit(0.15);
+          impact.hit(0, 0.95, -e.ent.d + 0.5, 1.7, e.ent.kind === 'enemy' ? world.enemy.color : '#ffd23f');
           debris.burst(0, 0.9, -e.ent.d, 26, 4.2, e.ent.kind === 'enemy' ? world.enemy.color : e.ent.kind === 'chest' ? '#ffc531' : '#c08a4a', 0.2);
           pop(e.ent.kind === 'chest' ? '¡Tesoro!' : isKick(e.blow) ? '¡Patadón!' : '¡Toma ya!', 'great', 700);
           break;
@@ -266,7 +344,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
         case 'bossHit':
           audio.fx('hit', 0.9);
           recoil.kick(isKick(e.blow) ? 5 : 3);
-          impact.hit(0, 1.3, -world.length - 1.8, isKick(e.blow) ? 1.7 : 1.1);
+          impact.hit(0, 1.3, -world.length - 1.8, isKick(e.blow) ? 1.7 : 1.1, world.boss.accent);
           pop(`${BLOW_NAMES[e.blow]} −${Math.max(1, Math.round(e.damage))}`, isKick(e.blow) ? 'great' : 'good', 500);
           debris.burst(0, 1.4, -world.length - 1.9, 6, 3, world.boss.accent, 0.1);
           break;
@@ -285,6 +363,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
 
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
+    wave.charge = run.charge / WAVE_CHARGE;
     bob.current += dt * run.speed * 2.1;
     const { body } = input;
     const hop = run.speed > 0.3 ? Math.abs(Math.sin(bob.current)) * 0.05 : 0;
@@ -298,24 +377,72 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
 
   const c = world.colors;
   const len = world.length + 90;
+  const mood = MOOD[world.scenery];
   return (
     <>
       <Sky top={c.sky} mid={c.mid} low={c.fog} />
       <fog attach="fog" args={[c.fog, 20, 62]} />
-      <hemisphereLight args={['#ffffff', c.ground, 1.75]} />
-      <directionalLight position={[4, 8, 5]} intensity={1.7} color={c.light} />
+      <Horizon shape={world.scenery} far={blend(c.fog, c.mid, 0.45)} near={blend(c.fog, c.ground, 0.42)} />
+      <hemisphereLight args={['#ffffff', c.ground, 1.6]} />
+      <Daylight color={c.light} />
       {world.scenery !== 'cueva' && <Clouds />}
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, -len / 2 + 25]}><planeGeometry args={[150, len]} /><meshLambertMaterial color={c.ground} /></mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0, -len / 2 + 25]}><planeGeometry args={[4.2, len]} /><meshLambertMaterial color={c.path} /></mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, -len / 2 + 25]} receiveShadow><planeGeometry args={[150, len]} /><meshLambertMaterial color={c.ground} defines={grain(0.42)} /></mesh>
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0, -len / 2 + 25]} receiveShadow><planeGeometry args={[4.2, len]} /><meshLambertMaterial color={c.path} defines={grain(mood.path)} /></mesh>
+      {[-2.16, 2.16].map((x) => <mesh key={x} rotation-x={-Math.PI / 2} position={[x, 0.004, -len / 2 + 25]} receiveShadow><planeGeometry args={[0.22, len]} /><meshLambertMaterial color={blend(c.path, c.prop2, 0.38)} defines={grain(0.4)} /></mesh>)}
+      {mood.tufts && <Tufts color={mood.tufts[0]} tip={mood.tufts[1]} />}
+      <Air kind={mood.air} />
       <PathMarks world={world} />
       <Scenery world={world} />
       <Coins run={run} />
       {near.map((e) => <EntityView key={e.id} e={e} run={run} world={world} wobble={wobble} />)}
       <Boss run={run} recoil={recoil} />
       <DebrisMesh debris={debris} />
+      <WaveMesh fx={wave} />
+      <Teacher run={run} />
       <ImpactMesh impact={impact} />
       <FirstPersonGloves legs />
     </>
+  );
+}
+
+/** El entrenador sale al camino y repite el movimiento de la lección. */
+function Teacher({ run }: { run: AdventureRun }) {
+  const anim = useMemo(() => new BodyAnimator(0.1), []);
+  const ref = useRef<THREE.Group>(null);
+  const t = useRef(0);
+  const on = useRef(0);
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    const g = ref.current!;
+    on.current += ((run.lesson ? 1 : 0) - on.current) * (1 - Math.exp(-dt / 0.18));
+    g.visible = on.current > 0.02;
+    if (!g.visible) return;
+    g.position.set(1.35, 0, -run.d - 2.9);
+    g.scale.setScalar(on.current * 0.95);
+    const before = t.current;
+    t.current += dt;
+    const every = run.charge < WAVE_CHARGE ? 1.15 : 2;
+    if (Math.floor(before / every) === Math.floor(t.current / every)) return;
+    if (run.charge < WAVE_CHARGE) anim.jack();
+    else anim.wave();
+  });
+  return <group ref={ref} visible={false}><Avatar look={COACH} animator={anim} rotation={-0.35} shadow onFrame={(rig) => { rig.group.position.y = anim.state.legsOut * 0.12; }} /></group>;
+}
+
+/** Sol que acompaña al corredor: las sombras se calculan solo alrededor de él. */
+function Daylight({ color }: { color: string }) {
+  const light = useRef<THREE.DirectionalLight>(null);
+  const shadows = useShadows();
+  useFrame(({ camera }) => {
+    // A saltos de un metro para que el borde de las sombras no tiemble al avanzar.
+    const z = Math.round(camera.position.z) - 9;
+    light.current!.position.set(6, 12, z + 5);
+    light.current!.target.position.set(0, 0, z);
+    light.current!.target.updateMatrixWorld();
+  });
+  return (
+    <directionalLight ref={light} intensity={1.95} color={color} castShadow={shadows} shadow-mapSize={[2048, 2048]}
+      shadow-camera-left={-15} shadow-camera-right={15} shadow-camera-top={15} shadow-camera-bottom={-15} shadow-camera-far={45} shadow-bias={-0.0008} />
   );
 }
 

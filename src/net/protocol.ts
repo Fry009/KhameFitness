@@ -13,8 +13,13 @@ export type WireMessage =
   | { t: 'cmd'; a: 'recalibrate' }
   | { t: 'cfg'; stance: 'orthodox' | 'southpaw'; sensitivity: number }
   | { t: 'screen'; title: string }
+  /** Juegos disponibles, para elegirlos desde el móvil, y la elección de vuelta. */
+  | { t: 'catalog'; modes: CatalogMode[] }
+  | { t: 'choose'; mode: string; item: string }
   | { t: 'ping'; at: number; rtt: number }
   | { t: 'pong'; at: number };
+
+export interface CatalogMode { id: string; name: string; items: { id: string; name: string; note?: string; off?: boolean }[] }
 
 export type NavAction = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'pause';
 

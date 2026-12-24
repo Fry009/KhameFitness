@@ -22,6 +22,7 @@ export const KEY_HELP: [string, string][] = [
   ['N / M', 'Uppercut izquierdo / derecho'],
   ['Z / X', 'Patada frontal izquierda / derecha'],
   ['F / G', 'Patada circular izquierda / derecha'],
+  ['T · Y', 'Salto de payaso · Onda Khame'],
   ['C', 'Cambiar de cámara en el boxeo'],
   ['Espacio / H', 'Guardia alta / baja'],
   ['A / D', 'Desplazarse a los lados'],
@@ -58,7 +59,7 @@ export function startKeyboard(): () => void {
     held.add(e.code);
     const punch = PUNCHES[e.code];
     const kick = KICKS[e.code];
-    const game = punch || kick || ['KeyA', 'KeyD', 'KeyS', 'KeyW', 'KeyQ', 'KeyE', 'KeyR', 'KeyH', 'Space'].includes(e.code);
+    const game = punch || kick || ['KeyA', 'KeyD', 'KeyS', 'KeyW', 'KeyQ', 'KeyE', 'KeyR', 'KeyH', 'KeyT', 'KeyY', 'Space'].includes(e.code);
     if (!game) return;
     if (e.code === 'Space') e.preventDefault();
     active = true;
@@ -83,6 +84,14 @@ export function startKeyboard(): () => void {
       input.emit({ k: 'step', side });
     }
     if (e.code === 'KeyR') input.emit({ k: 'armsUp' });
+    if (e.code === 'KeyT') {
+      anim.jack();
+      window.setTimeout(() => input.emit({ k: 'jack' }), 380);
+    }
+    if (e.code === 'KeyY' && anim.state.wave === null) {
+      anim.wave();
+      window.setTimeout(() => input.emit({ k: 'wave', power: 0.8 }), 600);
+    }
   };
   const up = (e: KeyboardEvent) => held.delete(e.code);
   const blur = () => held.clear();

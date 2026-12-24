@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
+import { grain } from './shading';
+
 export const HAZE = '#c9ecfb';
 const RING_ONLY = ['stands', 'plaza'];
 
@@ -44,8 +46,8 @@ export function toy(src: THREE.Object3D) {
     if (!made.has(m)) {
       const opts = { color: m.color, vertexColors: m.vertexColors };
       made.set(m, m.name.startsWith('glow') ? new THREE.MeshBasicMaterial({ ...opts, toneMapped: false })
-        : m.name === 'cloud' ? new THREE.MeshLambertMaterial({ ...opts, emissive: '#dcecf7', emissiveIntensity: 0.55, fog: false })
-          : new THREE.MeshLambertMaterial({ ...opts, side: m.side }));
+        : m.name === 'cloud' ? new THREE.MeshLambertMaterial({ ...opts, emissive: '#dcecf7', emissiveIntensity: 0.32, fog: false })
+          : Object.assign(new THREE.MeshLambertMaterial({ ...opts, side: m.side }), { defines: grain(0.26) }));
     }
     mesh.material = made.get(m)!;
   });

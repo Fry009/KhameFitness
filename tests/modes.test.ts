@@ -296,3 +296,47 @@ describe('progreso físico', () => {
     expect(goalProgress(out.profile, [r], now)[2].value).toBe(1);
   });
 });
+
+describe('Onda Khame', () => {
+  const jack = { k: 'jack' } as const;
+  const wave = { k: 'wave', power: 0.8 } as const;
+  const jab = { k: 'punch', hand: 'L', type: 'jab', speed: 6, power: 1, reach: 1 } as const;
+  const runTo = (r: AdventureRun, stop: () => boolean) => {
+    const body = { ...neutralBody(), run: 1, guard: 'high' as const };
+    for (let i = 0; i < 60 * 240 && !stop(); i++) {
+      if (r.blocker && r.blocker.kind !== 'enemy') r.move(jab);
+      r.hearts = 5;
+      r.update(1 / 60, body);
+    }
+  };
+  it('el primer monstruo la enseña: no ataca, no cae a puñetazos y la onda lo vence', () => {
+    const r = new AdventureRun(WORLDS[0], gearOf({}), true, seeded(4), true);
+    runTo(r, () => r.lesson);
+    expect(r.lesson).toBe(true);
+    const foe = r.blocker!;
+    for (let i = 0; i < 30; i++) r.move(jab);
+    expect(foe.state).toBe('on');
+    r.drain();
+    r.move(wave);
+    expect(r.drain().map((e) => e.e)).toEqual(['noCharge']);
+    for (let i = 0; i < 4; i++) r.move(jack);
+    expect(r.charge).toBe(3);
+    r.move(wave);
+    expect(r.drain().map((e) => e.e)).toEqual(['charge', 'charge', 'charge', 'wave', 'learned', 'smash']);
+    expect([foe.state, r.charge, r.lesson]).toEqual(['done', 0, false]);
+  });
+  it('si no se consigue, la lección termina sola', () => {
+    const r = new AdventureRun(WORLDS[0], gearOf({}), true, seeded(4), true);
+    runTo(r, () => r.lesson);
+    runTo(r, () => !r.lesson);
+    expect(r.lesson).toBe(false);
+  });
+  it('contra el jefe pega más que cualquier golpe, también cubierto', () => {
+    const r = new AdventureRun(WORLDS[5], gearOf({}));
+    r.phase = 'boss';
+    const hit = (m: Parameters<AdventureRun['move']>[0]) => { const hp = r.bossHp; r.move(m); return hp - r.bossHp; };
+    const kick = hit({ k: 'kick', side: 'R', type: 'round', speed: 9, power: 1 });
+    for (let i = 0; i < 3; i++) r.move(jack);
+    expect(hit(wave)).toBeGreaterThan(kick * 3);
+  });
+});
