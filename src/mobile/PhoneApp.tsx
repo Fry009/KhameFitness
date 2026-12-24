@@ -187,6 +187,8 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const [title, setTitle] = useState('');
   const [modes, setModes] = useState<CatalogMode[]>([]);
   const [choosing, setChoosing] = useState(true);
+  /** Opciones tocadas en cada modo: se conservan entre partidas. */
+  const [opts, setOpts] = useState<Record<string, Record<string, string>>>({});
   const [picked, setPicked] = useState('');
   const tracker = useMemo(() => new Tracker(() => video.current), []);
   const { camera, facing, cal, lastMove } = useStore(tracker.state, (s) => s);
@@ -281,7 +283,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const playing = title === 'Jugando';
   const menu = choosing && peer && modes.length > 0 && !playing;
   const choose = (mode: string, item: string, name: string) => {
-    tracker.link?.send({ t: 'choose', mode, item });
+    tracker.link?.send({ t: 'choose', mode, item, opts: opts[mode] });
     setPicked(name);
     setChoosing(false);
     // El toque vale como permiso: la cámara se abre sola con la lente de la última vez.
@@ -292,7 +294,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const help = CAMERA_HELP[camera];
   return (
     <Frame status={status}>
-      {menu && <Chooser modes={modes} onPick={choose} onClose={() => setChoosing(false)} />}
+      {menu && <Chooser modes={modes} opts={opts} onOption={(mode, id, v) => setOpts({ ...opts, [mode]: { ...opts[mode], [id]: v } })} onPick={choose} onClose={() => setChoosing(false)} />}
       <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''}`}>
         <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} />
         <Skeleton tracker={tracker} mirror={facing === 'user'} />

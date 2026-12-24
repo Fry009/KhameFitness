@@ -36,9 +36,9 @@ export const announceScreen = (title: string) => {
   // Se manda cada vez: al volver de una partida puede haber mundos nuevos.
   if (app.get().screen.id !== 'play') link?.send({ t: 'catalog', modes: catalog() });
 };
-function choose(mode: string, item: string) {
+function choose(mode: string, item: string, opts?: Record<string, string>) {
   if (app.get().screen.id === 'play') return;
-  const spec = specFor(mode, item);
+  const spec = specFor(mode, item, opts);
   const title = catalog().find((m) => m.id === mode)?.items.find((i) => i.id === item)?.name;
   if (spec && title) go({ id: 'ready', spec, title });
 }
@@ -58,7 +58,7 @@ function receive(m: WireMessage) {
       break;
     case 'move': input.emit(m.m); break;
     case 'nav': input.nav(m.a); break;
-    case 'choose': choose(m.mode, m.item); break;
+    case 'choose': choose(m.mode, m.item, m.opts); break;
     case 'cal':
       input.legs = m.legs;
       app.set({ cal: m });

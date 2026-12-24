@@ -9,7 +9,8 @@ import { Avatar } from '../../characters/Avatar';
 import type { Rig } from '../../characters/rig';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
-import { DebrisMesh, FirstPersonGloves, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
+import { FirstPersonGloves } from '../../engine/firstperson';
+import { DebrisMesh, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
 import { Air } from '../../engine/ambience';
 import { Impact, ImpactMesh } from '../../engine/impact';
 import { grain } from '../../engine/shading';
@@ -304,9 +305,10 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           foeRig.current?.group.getWorldPosition(spot);
           const y = e.body ? 0.82 : e.type === 'uppercut' ? 1.25 : 1.15;
           // De cerca el estallido llena la pantalla: en primera persona va a la mitad.
-          impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.5 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)), kick ? '#ff9a4a' : e.counter ? '#ffd23f' : '#ffe6a0');
+          impact.glow = view === 'first' ? 0.3 : 1;
+          impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.42 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)), kick ? '#ff9a4a' : e.counter ? '#ffd23f' : '#ffe6a0');
           debris.burst(match.foeX * 0.5, y, -0.45, 4 + Math.round(e.power * 7), 1.6 + e.power * 2, e.counter ? '#ffc531' : '#fffaf0', 0.045);
-          if (flash.current && settings.lights) flash.current.intensity = 4 + e.power * 8;
+          if (flash.current && settings.lights) flash.current.intensity = (4 + e.power * 8) * (view === 'first' ? 0.3 : 1);
           pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : e.body && e.type !== 'front' ? `${NAMES[e.type]} al cuerpo` : NAMES[e.type], e.counter ? 'great' : 'good', 600);
           break;
         }
@@ -355,8 +357,9 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
     const striking = match.foe === 'strike';
     if (striking && !lastStrike.current && match.attack && !kicking) {
       const hand = attackSide(match.attack);
-      foeAnim.punch(hand, kind === 'hook' ? 'hook' : kind === 'upper' ? 'uppercut' : 'jab', 1.5);
-      foeRig.current?.strike(hand);
+      const type = kind === 'hook' ? 'hook' : kind === 'upper' ? 'uppercut' : 'jab';
+      foeAnim.punch(hand, type, 1.5);
+      foeRig.current?.strike(hand, type);
     }
     lastStrike.current = striking;
 

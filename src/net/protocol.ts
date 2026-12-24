@@ -15,11 +15,12 @@ export type WireMessage =
   | { t: 'screen'; title: string }
   /** Juegos disponibles, para elegirlos desde el móvil, y la elección de vuelta. */
   | { t: 'catalog'; modes: CatalogMode[] }
-  | { t: 'choose'; mode: string; item: string }
+  | { t: 'choose'; mode: string; item: string; opts?: Record<string, string> }
   | { t: 'ping'; at: number; rtt: number }
   | { t: 'pong'; at: number };
 
-export interface CatalogMode { id: string; name: string; items: { id: string; name: string; note?: string; off?: boolean }[] }
+export interface CatalogMode { id: string; name: string; items: { id: string; name: string; note?: string; off?: boolean }[]; options?: CatalogOption[] }
+export interface CatalogOption { id: string; name: string; value: string; values: { v: string; name: string }[] }
 
 export type NavAction = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'pause';
 

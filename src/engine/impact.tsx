@@ -8,6 +8,8 @@ export class Impact {
   size = 1;
   spin = 0;
   tint = '#ffd76a';
+  /** Fuerza del resplandor: en primera persona, a tope taparía el golpe. */
+  glow = 1;
   readonly at = new THREE.Vector3();
   hit(x: number, y: number, z: number, size: number, tint = '#ffd76a') {
     this.at.set(x, y, z);
@@ -62,11 +64,11 @@ export function ImpactMesh({ impact }: { impact: Impact }) {
     const fade = (m: THREE.Mesh, v: number) => { (m.material as THREE.MeshBasicMaterial).opacity = v; };
     star.current!.rotation.z = spin + t * 0.5;
     star.current!.scale.setScalar(0.55 + out * 0.6);
-    fade(star.current!, Math.max(0, 1 - t * 1.6));
+    fade(star.current!, Math.max(0, 1 - t * 1.6) * (0.4 + 0.6 * impact.glow));
     ring.current!.scale.setScalar(0.4 + out * 2.3);
     fade(ring.current!, (1 - t) * 0.9);
     halo.current!.scale.setScalar(1.1 + out * 0.7);
-    fade(halo.current!, (1 - t) ** 2 * 0.75);
+    fade(halo.current!, (1 - t) ** 2 * 0.75 * impact.glow);
     (halo.current!.material as THREE.MeshBasicMaterial).color.set(impact.tint);
     (rays.current!.material as THREE.MeshBasicMaterial).color.set(impact.tint).multiplyScalar(1.6);
     fade(rays.current!, 1 - t * t);

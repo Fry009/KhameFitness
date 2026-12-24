@@ -21,7 +21,7 @@ Solo hace falta la app del móvil, y que los dos estén en la misma WiFi. El mó
 2. Abre el juego en la tele:
    - **LG**: pulsa **Tengo una tele LG: ábrelo solo** y acepta el aviso que sale en la tele.
    - **Otras**: abre el navegador de la tele y escribe la dirección que muestra el móvil, por ejemplo `192.168.0.20:8000`.
-3. Elige el juego en el móvil.
+3. Elige el juego en el móvil. Ahí mismo están sus opciones: primera o tercera persona, dificultad, asaltos, velocidad o tipo de rutina.
 4. Apóyalo bajo la tele, con la cámara hacia ti, y aléjate hasta que se te vea entero.
 5. Sale tu personaje, cuenta atrás de 5 segundos y a jugar.
 
@@ -69,6 +69,7 @@ Instala `KhameBox-Movil.apk` y pulsa **Jugar en esta tablet**.
 
 - **Boxeo o Kickboxing**: se elige en el menú del combate. En kickboxing el rival también patea; en boxeo solo valen los puños.
 - **Primera o tercera persona**: en el menú, en la pausa o con la tecla `C`.
+- En **primera persona** los brazos tienen hombro, codo y muñeca y siguen los tuyos; cada golpe y cada patada tiene su recorrido.
 - **Agacharse** esquiva ganchos y patadas altas, y los puñetazos van al cuerpo por debajo de la guardia.
 - En la **aventura** los enemigos avisan antes de pegar. Esquivar da ventaja al siguiente golpe.
 

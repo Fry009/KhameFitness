@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { LM, type Hand, type KickType } from '../pose/types';
+import { LM, type Hand, type KickType, type PunchType } from '../pose/types';
 import type { Look } from './looks';
 
 const L = { shoulder: 0.185, hip: 0.095, torso: 0.42, upper: 0.2, fore: 0.19, thigh: 0.28, shin: 0.28 };
@@ -21,6 +21,13 @@ function rim(m: THREE.MeshPhongMaterial, strength: number) {
   m.customProgramCacheKey = () => 'rim';
 }
 
+/** Hacia dónde van brazo y antebrazo en cada golpe: [hacia fuera, arriba, adelante]. */
+const STRIKE: Record<'straight' | 'hook' | 'uppercut', { upper: number[]; fore: number[]; palm: number[] }> = {
+  straight: { upper: [-0.18, 0.02, 1], fore: [-0.18, 0.05, 1], palm: [0, -1, 0] },
+  hook: { upper: [0.75, 0.08, 0.75], fore: [-0.9, 0.06, 0.55], palm: [0, -1, -0.2] },
+  uppercut: { upper: [-0.1, -0.25, 1], fore: [-0.2, 1, 0.45], palm: [0, 0, -1] },
+};
+
 const shadowGeo = new THREE.CircleGeometry(0.42, 24);
 
 /**
@@ -35,6 +42,7 @@ export class Rig {
   private points: THREE.Vector3[] = Array.from({ length: 33 }, () => new THREE.Vector3());
   private ready = false;
   private strikes: Record<Hand, number> = { L: 0, R: 0 };
+  private strokes: Record<Hand, keyof typeof STRIKE> = { L: 'straight', R: 'straight' };
   private kicks: Record<Hand, { t: number; type: KickType }> = { L: { t: 0, type: 'front' }, R: { t: 0, type: 'front' } };
   /** Latigazo de la cabeza al recibir: x = hacia atrás, y = hacia el lado. */
   private snap = { x: 0, y: 0 };
@@ -105,8 +113,9 @@ export class Rig {
   }
 
   /** Exagera un golpe reconocido: la profundidad que ve una sola cámara siempre se queda corta. */
-  strike(hand: Hand) {
+  strike(hand: Hand, type: PunchType = 'jab') {
     this.strikes[hand] = 1;
+    this.strokes[hand] = type === 'hook' || type === 'uppercut' ? type : 'straight';
   }
 
   kick(side: Hand, type: KickType) {
@@ -177,23 +186,30 @@ export class Rig {
       const k2 = hand === 'L' ? 1 : -1;
       const s = this.strikes[hand];
       if (s > 0) this.strikes[hand] = Math.max(0, s - dt / 0.24);
+      const stroke = STRIKE[this.strokes[hand]];
       const reach = Math.sin(Math.PI * Math.min(1, s)) * 0.75;
+      const toward = (d: number[]) => t.set(k2 * d[0], d[1], d[2]);
 
       a.copy(chest).addScaledVector(across, k2 * L.shoulder * this.look.build * 0.98);
       const upper = parts[`upperArm${hand}`];
       upper.position.copy(a);
       dir.subVectors(p[LM.elbowL + o], p[LM.shoulderL + o]).normalize();
-      if (reach) dir.lerp(t.set(-k2 * 0.18, 0.02, 1), reach).normalize();
+      if (reach) dir.lerp(toward(stroke.upper), reach).normalize();
       upper.quaternion.setFromUnitVectors(UP, dir);
       b.copy(a).addScaledVector(dir, L.upper);
       const fore = parts[`foreArm${hand}`];
       fore.position.copy(b);
       dir.subVectors(p[LM.wristL + o], p[LM.elbowL + o]).normalize();
-      if (reach) dir.lerp(t.set(-k2 * 0.18, 0.05, 1), reach).normalize();
+      if (reach) dir.lerp(toward(stroke.fore), reach).normalize();
       fore.quaternion.setFromUnitVectors(UP, dir);
       const glove = parts[`glove${hand}`];
       glove.position.copy(b).addScaledVector(dir, L.fore);
-      glove.quaternion.copy(fore.quaternion);
+      // Palmas enfrentadas en guardia, hacia abajo al estirar y según el golpe al pegar.
+      c.set(-k2, 0, -0.45).lerp(t.set(0, -1, 0), Math.max(0, dir.z));
+      if (reach) c.lerp(toward(stroke.palm), reach);
+      x.crossVectors(dir, c).normalize();
+      if (x.lengthSq() > 0.5) glove.quaternion.setFromRotationMatrix(this.m.makeBasis(x, dir, z.crossVectors(x, dir)));
+      else glove.quaternion.copy(fore.quaternion);
       const g = 1 + reach * 0.3;
       glove.scale.set(hand === 'L' ? -g : g, g, g);
 

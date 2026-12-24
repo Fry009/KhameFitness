@@ -1,0 +1,215 @@
+// Brazos y piernas en primera persona: hombro, codo y muñeca de verdad, en los ejes de la cámara
+// (X a la derecha, Y arriba, -Z hacia el rival). Sin dibujo, para poder probarlo.
+import * as THREE from 'three';
+import { LM, type Hand, type KickType, type PunchType } from '../pose/types';
+
+const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+export const ARM = { upper: 0.3, fore: 0.29 };
+export const LEG = { thigh: 0.42, shin: 0.42 };
+const smooth = (t: number) => t * t * (3 - 2 * t);
+const clamp01 = (t: number) => Math.max(0, Math.min(1, t));
+const ramp = (t: number, a: number, b: number) => smooth(clamp01((t - a) / (b - a)));
+
+const u = V(0, 0, 0), q = V(0, 0, 0);
+/** Codo o rodilla: `end` se recorta al alcance y `mid` se dobla hacia `pole`. */
+export function bend(root: THREE.Vector3, end: THREE.Vector3, l1: number, l2: number, pole: THREE.Vector3, mid: THREE.Vector3) {
+  u.subVectors(end, root);
+  const len = Math.max(Math.abs(l1 - l2) + 0.02, Math.min((l1 + l2) * 0.985, u.length()));
+  u.normalize();
+  end.copy(root).addScaledVector(u, len);
+  const along = (l1 * l1 - l2 * l2 + len * len) / (2 * len);
+  q.copy(pole).addScaledVector(u, -pole.dot(u)).normalize();
+  mid.copy(root).addScaledVector(u, along).addScaledVector(q, Math.sqrt(Math.max(0, l1 * l1 - along * along)));
+}
+
+const mx = new THREE.Matrix4(), bx = V(0, 0, 0), bz = V(0, 0, 0), by = V(0, 0, 0);
+/** Orienta una pieza: su eje Y sigue `y` y su eje Z queda lo más cerca posible de `z`. */
+export function aim(out: THREE.Quaternion, y: THREE.Vector3, z: THREE.Vector3) {
+  by.copy(y).normalize();
+  bz.copy(z).addScaledVector(by, -z.dot(by));
+  if (bz.lengthSq() < 1e-5) bz.set(by.y, by.z, by.x).addScaledVector(by, -(by.y * by.x + by.z * by.y + by.x * by.z));
+  bz.normalize();
+  bx.crossVectors(by, bz);
+  return out.setFromRotationMatrix(mx.makeBasis(bx, by, bz));
+}
+
+/** Todo para la derecha; la izquierda es el espejo. `palm`: hacia dónde mira la palma. */
+interface Stroke { path: THREE.CatmullRomCurve3; time: number; pole: THREE.Vector3; palm: THREE.Vector3; point: THREE.Vector3; turn: number }
+const curve = (...p: THREE.Vector3[]) => new THREE.CatmullRomCurve3(p, false, 'centripetal');
+type StrokeId = PunchType | 'wave';
+const STROKES: Record<StrokeId, Stroke> = {
+  // Recto: el puño gira hasta dejar la palma abajo.
+  jab: { path: curve(V(0.12, -0.2, -0.5), V(0.05, -0.1, -0.86)), time: 0.3, pole: V(0.5, -1, 0.1), palm: V(-0.1, -1, 0), point: V(-0.05, 0.05, -1), turn: 0.09 },
+  cross: { path: curve(V(0.14, -0.2, -0.48), V(0.02, -0.09, -0.9)), time: 0.34, pole: V(0.7, -0.8, 0.1), palm: V(-0.1, -1, 0), point: V(-0.1, 0.05, -1), turn: 0.15 },
+  // Gancho: codo a la altura del hombro y el puño barre en arco de fuera adentro.
+  hook: { path: curve(V(0.42, -0.2, -0.48), V(0.36, -0.12, -0.66), V(0.1, -0.09, -0.72), V(-0.12, -0.11, -0.6)), time: 0.44, pole: V(1, 0.45, 0.1), palm: V(0, -1, 0.25), point: V(-1, 0.05, -0.2), turn: 0.13 },
+  // Uppercut: baja, y sube con la palma hacia uno mismo.
+  uppercut: { path: curve(V(0.17, -0.5, -0.42), V(0.12, -0.42, -0.6), V(0.04, -0.12, -0.68), V(0.01, 0.02, -0.62)), time: 0.44, pole: V(0.35, -1, 0.2), palm: V(0, 0.2, 1), point: V(-0.1, 1, -0.15), turn: 0.1 },
+  wave: { path: curve(V(0.12, -0.36, -0.36), V(0.085, -0.17, -0.74)), time: 0.7, pole: V(1, -0.7, 0), palm: V(0, 0.1, -1), point: V(0.12, 1, -0.45), turn: 0.08 },
+};
+
+const SHOULDER = V(0.2, -0.34, -0.2);
+const GUARD_PALM = V(-1, -0.1, 0.55);
+const DOWN_PALM = V(-0.15, -1, 0.1);
+const REST_POLE = V(0.45, -1, 0.15);
+
+export class ArmPose {
+  readonly shoulder = V(0, 0, 0);
+  readonly elbow = V(0, 0, 0);
+  readonly wrist = V(0, 0, 0);
+  readonly glove = new THREE.Quaternion();
+  readonly fore = new THREE.Quaternion();
+  readonly upper = new THREE.Quaternion();
+  /** 0..1: cuánto manda ahora el golpe sobre la pose real. */
+  weight = 0;
+  private live = V(0, 0, 0);
+  private pole = REST_POLE.clone();
+  private palm = GUARD_PALM.clone();
+  private stroke: Stroke | null = null;
+  private t = 0;
+  private started = false;
+  private a = V(0, 0, 0);
+  private b = V(0, 0, 0);
+  private s: 1 | -1;
+
+  constructor(hand: Hand) {
+    this.s = hand === 'L' ? -1 : 1;
+  }
+
+  strike(id: StrokeId) {
+    this.stroke = STROKES[id];
+    this.t = 0;
+  }
+
+  /** `lead`: adelanto del otro hombro; al golpear gira todo el tronco. `away`: brazos abiertos, al patear. */
+  update(world: Float32Array, dt: number, lead = 0, away = 0) {
+    const { a, b, s, live, pole, wrist, shoulder, elbow } = this;
+    const o = s < 0 ? 0 : 1;
+    const at = (i: number, out: THREE.Vector3) => out.set(-world[i * 4], -world[i * 4 + 1], world[i * 4 + 2]);
+    // Brazo real: posición de la muñeca respecto a su hombro, a la escala de este brazo.
+    const root = at(LM.shoulderL + o, u).clone();
+    const el = at(LM.elbowL + o, b).sub(root);
+    const wr = at(LM.wristL + o, a).sub(root);
+    const size = (ARM.upper + ARM.fore) / Math.max(0.3, el.length() + el.distanceTo(wr));
+    wr.multiplyScalar(size);
+    const k = this.started ? 1 - Math.exp(-dt / 0.03) : 1;
+    live.lerp(wr, k);
+    // El codo real manda, con un poco de postura natural para que el ruido no lo voltee.
+    el.normalize();
+    el.x *= s;
+    pole.lerp(el.lerp(REST_POLE, 0.45), this.started ? 1 - Math.exp(-dt / 0.06) : 1);
+    this.started = true;
+
+    let w = 0, p = 0, turn = 0;
+    const stroke = this.stroke;
+    if (stroke) {
+      this.t += dt / stroke.time;
+      if (this.t >= 1) this.stroke = null;
+      else {
+        w = ramp(this.t, 0, 0.14) * (1 - ramp(this.t, 0.58, 1));
+        p = ramp(this.t, 0.04, 0.42);
+        turn = stroke.turn * w;
+      }
+    }
+    this.weight = w;
+
+    shoulder.set(s * (SHOULDER.x - turn * 0.5), SHOULDER.y + turn * 0.35, SHOULDER.z - turn + lead * 0.5);
+    wrist.copy(shoulder).add(live);
+    // Nunca pegado a la lente ni cruzado por delante de la otra mano.
+    wrist.z = Math.min(wrist.z, -0.46);
+    wrist.x = s * (Math.max(0.13, wrist.x * s) + away * 0.24);
+    wrist.y -= away * 0.06;
+    const dirPole = b.copy(pole);
+    if (stroke && w) {
+      stroke.path.getPoint(p, a);
+      a.x *= s;
+      wrist.lerp(a, w);
+      dirPole.lerp(stroke.pole, w);
+    }
+    dirPole.x *= s;
+    bend(shoulder, wrist, ARM.upper, ARM.fore, dirPole, elbow);
+
+    // Palma: de lado en guardia, hacia abajo al estirar, y la propia de cada golpe.
+    const out = ramp(shoulder.distanceTo(wrist) / (ARM.upper + ARM.fore), 0.72, 0.98);
+    const palm = a.copy(GUARD_PALM).lerp(DOWN_PALM, out);
+    if (stroke && w) palm.lerp(stroke.palm, w);
+    this.palm.lerp(palm, 1 - Math.exp(-dt / 0.035));
+    palm.copy(this.palm);
+    palm.x *= s;
+
+    const fore = b.subVectors(wrist, elbow).normalize();
+    aim(this.fore, fore, palm);
+    // La muñeca apunta el guante al objetivo, pero solo lo que da una muñeca (la onda, más).
+    if (stroke && w) {
+      const point = u.copy(stroke.point);
+      point.x *= s;
+      fore.lerp(point.normalize(), w * (stroke === STROKES.wave ? 0.75 : 0.35)).normalize();
+    }
+    aim(this.glove, fore, palm);
+    aim(this.upper, b.subVectors(elbow, shoulder).normalize(), palm);
+    return turn;
+  }
+}
+
+interface Kick { path: THREE.CatmullRomCurve3; time: number; pole: THREE.Vector3 }
+const KICKS: Record<KickType, Kick> = {
+  front: { path: curve(V(0.12, -1.15, -0.35), V(0.1, -0.78, -0.5), V(0.05, -0.27, -0.98), V(0.1, -0.75, -0.55), V(0.12, -1.2, -0.3)), time: 0.46, pole: V(0.1, 1, -0.5) },
+  round: { path: curve(V(0.3, -1.15, -0.25), V(0.68, -0.6, -0.5), V(0.2, -0.24, -0.98), V(-0.2, -0.32, -0.86), V(0.2, -1.2, -0.35)), time: 0.5, pole: V(0.9, 0.8, -0.3) },
+};
+
+export class LegPose {
+  readonly hip = V(0, 0, 0);
+  readonly knee = V(0, 0, 0);
+  readonly ankle = V(0, 0, 0);
+  readonly thigh = new THREE.Quaternion();
+  readonly shin = new THREE.Quaternion();
+  readonly foot = new THREE.Quaternion();
+  active = false;
+  /** 0..1..0 a lo largo de la patada. */
+  lift = 0;
+  private kick = KICKS.front;
+  private t = 1;
+  private a = V(0, 0, 0);
+  private b = V(0, 0, 0);
+  private s: 1 | -1;
+
+  constructor(side: Hand) {
+    this.s = side === 'L' ? -1 : 1;
+  }
+
+  strike(type: KickType) {
+    this.kick = KICKS[type];
+    this.t = 0;
+    this.active = true;
+  }
+
+  update(dt: number) {
+    if (!this.active) return;
+    const { a, b, s, kick } = this;
+    this.t += dt / kick.time;
+    if (this.t >= 1) {
+      this.active = false;
+      this.lift = 0;
+      return;
+    }
+    // Sale rápido, se clava un instante y recoge.
+    const p = this.t < 0.34 ? 0.5 * smooth(this.t / 0.34) : this.t < 0.46 ? 0.5 + (this.t - 0.34) * 0.5 : 0.56 + 0.44 * smooth((this.t - 0.46) / 0.54);
+    const up = (this.lift = Math.sin(Math.PI * this.t));
+    this.hip.set(s * 0.13, -0.86 + up * 0.24, -0.12 - up * 0.16);
+    kick.path.getPoint(p, this.ankle);
+    this.ankle.x *= s;
+    a.copy(kick.pole);
+    a.x *= s;
+    bend(this.hip, this.ankle, LEG.thigh, LEG.shin, a, this.knee);
+    a.subVectors(this.knee, this.hip);
+    aim(this.thigh, a, b.set(0, 1, 0));
+    a.subVectors(this.ankle, this.knee).normalize();
+    aim(this.shin, a, b.set(0, 1, 0));
+    // Frontal: la suela por delante y la punta arriba. Circular: empeine estirado hacia el rival.
+    if (kick === KICKS.front) aim(this.foot, a.negate(), b.set(0, 1, 0.2));
+    else {
+      b.copy(a);
+      aim(this.foot, a.set(-s, 0.35, -0.35), b);
+    }
+  }
+}

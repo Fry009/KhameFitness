@@ -37,6 +37,8 @@
 .ph-choose { padding: 8px 16px 20px; display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .ph-modes { flex: 1; display: grid; grid-auto-rows: 1fr; gap: 12px; } .ph .ph-modes button { min-height: 72px; border-radius: 18px; color: #fff; font-size: 24px; font-weight: 900; font-stretch: 112%; text-align: left; padding: 0 22px; }
 .ph-modes .boxing { background: #d92b30; } .ph-modes .kick { background: #c2410c; } .ph-modes .rhythm { background: #6440d4; } .ph-modes .gym { background: #0f7f70; } .ph .ph-modes .adventure { background: #ffc531; color: var(--ink); }
+.ph-opt { display: flex; flex-direction: column; gap: 6px; } .ph-opt > span { font-size: 14px; font-weight: 700; color: var(--dim); } .ph-opt > div { display: flex; gap: 8px; }
+.ph .ph-opt button { flex: 1; min-height: 46px; padding: 0 6px; border-radius: 12px; font-size: 15px; } .ph .ph-opt button[aria-pressed=true] { background: var(--ink); color: #fff; } .ph-choose h2 { margin: 4px 0 0; font-size: 19px; }
 .ph-items { display: flex; flex-direction: column; gap: 10px; } .ph .ph-items button { min-height: 60px; border-radius: 16px; text-align: left; padding: 10px 18px; } .ph-items small { display: block; margin-top: 2px; font-weight: 500; color: var(--dim); }
 .ph-url { font-size: 27px; font-weight: 900; text-align: center; padding: 16px 8px; border-radius: 14px; background: #fff; color: var(--ink) !important; user-select: all; }
 .ph-steps { margin: 0; padding-left: 1.3em; line-height: 1.6; }
