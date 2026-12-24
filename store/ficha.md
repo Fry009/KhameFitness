@@ -27,7 +27,7 @@ Jab, directo, gancho y uppercut. En el boxeo eliges primera o tercera persona, d
 
 EN LA TELE, CON SOLO EL MÓVIL
 1. Conecta el móvil y la tele a la misma WiFi.
-2. Pulsa «Jugar en la tele» y abre en el navegador de la tele la dirección que aparece.
+2. Abre la app. En el navegador de la tele, escribe la dirección que aparece en el móvil.
 3. Elige el juego en el móvil. Sale tu personaje, cuenta atrás y a jugar.
 
 También puedes jugar en una tablet con su propia cámara.

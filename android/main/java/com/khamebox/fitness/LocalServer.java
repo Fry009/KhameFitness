@@ -54,6 +54,8 @@ public final class LocalServer implements Closeable {
     public volatile WebSocketHandler camera;
     /** Sirve también el juego a la red de casa, no solo el canal de datos. */
     public volatile boolean shared;
+    /** Página que ve quien entra por «/» desde la red. */
+    public volatile String home;
     private final AssetManager assets;
     private final WebSocketHandler ws;
     private final Info info;
@@ -135,6 +137,11 @@ public final class LocalServer implements Closeable {
         }
         if (path.equals("/api/info")) {
             respond(c, 200, "application/json", info.json().getBytes(StandardCharsets.UTF_8), false);
+            return true;
+        }
+        if (path.equals("/") && home != null) {
+            c.out.write(("HTTP/1.1 302 Found\r\nLocation: " + home + "\r\nCache-Control: no-store\r\nContent-Length: 0\r\n\r\n").getBytes(StandardCharsets.ISO_8859_1));
+            c.out.flush();
             return true;
         }
         path = path.equals("/") ? "/index.html" : URLDecoder.decode(path, "UTF-8");

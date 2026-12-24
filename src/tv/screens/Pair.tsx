@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { KEY_HELP } from '../../engine/keyboard';
 import { useStore } from '../../engine/store';
 import { app, go } from '../app';
+import { castPort } from '../../cast/caster';
 import { canUseWebcam, startWebcam } from '../connection';
 import { useMenuScene } from '../MenuScene';
 import { Btn, useMenu } from '../nav';
@@ -25,7 +26,7 @@ export function Pair() {
   useMenu(help ? () => setHelp(false) : phone ? () => go({ id: 'home' }) : undefined, { key: help });
   useEffect(() => {
     let live = true;
-    const load = () => fetch('/api/info').then((r) => r.json()).then((i: Info) => { if (live) { app.set({ direct: !!i.direct }); setInfo(i); } }, () => live && setTimeout(load, 1500));
+    const load = () => fetch('/api/info').then((r) => r.json()).then((i: Info) => { if (live) { const direct = !!castPort; app.set({ direct }); setInfo({ ...i, direct }); } }, () => live && setTimeout(load, 1500));
     void load();
     return () => { live = false; };
   }, [link]);

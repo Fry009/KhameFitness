@@ -20,6 +20,8 @@ public abstract class GameActivity extends Activity {
 
     protected void openGame(int port, String path) {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        // Solo en las copias de pruebas (DEBUG=1 en build-apk.sh): deja medir el juego por USB.
+        if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
         web = new WebView(this);
         web.setBackgroundColor(0xFF14182B);
         WebSettings s = web.getSettings();

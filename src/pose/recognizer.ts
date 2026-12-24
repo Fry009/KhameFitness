@@ -59,7 +59,7 @@ export class Recognizer {
   world: Float32Array = new Float32Array(33 * 4);
   config: RecognizerConfig = { stance: 'orthodox', sensitivity: 1 };
 
-  private worldFilter = new LandmarkFilter(1.5, 3, MIN_VIS);
+  private worldFilter = new LandmarkFilter(1.5, 6, MIN_VIS);
   private imageFilter = new LandmarkFilter(2, 12, 0.3);
   private arms = [new Arm('L'), new Arm('R')];
   private legs = [new Leg('L'), new Leg('R')];
@@ -134,7 +134,7 @@ export class Recognizer {
   private updateBody(f: PoseFrame, dt: number) {
     const { cal, body } = this;
     const m = measure(f);
-    const k = 1 - Math.exp(-dt / 0.045);
+    const k = 1 - Math.exp(-dt / 0.025);
     const xTarget = clamp(((cal.centerX - m.centerX) * cal.metersPerUnit) / 0.45, -2, 2);
     const drop = (m.shoulderY - cal.shoulderY) * cal.metersPerUnit;
     const hipDrop = (m.hipY - cal.hipY) * cal.metersPerUnit;
@@ -377,8 +377,8 @@ export class Recognizer {
     arm.strike.push(sample);
     arm.peak = Math.max(arm.peak, sample.speed);
     const start = arm.strike[0].t;
-    const extended = sample.reach > 0.9 && arm.strike.length >= 3;
-    if (sample.speed > arm.peak * 0.55 && f.t - start < PUNCH_WINDOW_MS && !extended) return;
+    const extended = sample.reach > 0.9 && (arm.strike.length >= 3 || f.t - start >= 60);
+    if (sample.speed > arm.peak * 0.7 && f.t - start < PUNCH_WINDOW_MS && !extended) return;
 
     const strike = arm.strike;
     arm.strike = null;

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '../engine/store';
 import { native, nativeDevices, shareTv, type NativeDevices } from '../net/native';
 import type { CatalogMode, NavAction, WireMessage } from '../net/protocol';
@@ -58,13 +58,30 @@ export default function PhoneApp() {
   return <Controller room={target} onLeave={() => setTarget(null)} />;
 }
 
-function Frame({ children, status }: { children: ReactNode; status?: ReactNode }) {
+interface CastInfo { on: boolean; fps: number; lag: number }
+/** El juego entero corre aquí, en miniatura, y se emite a la tele: ella solo enseña la imagen. */
+function Cast({ port, on, onState }: { port: string; on: boolean; onState: (s: CastInfo) => void }) {
+  useEffect(() => {
+    const hear = (e: MessageEvent) => { if (e.origin === location.origin && e.data?.cast) onState(e.data.cast); };
+    addEventListener('message', hear);
+    return () => removeEventListener('message', hear);
+  }, [onState]);
+  return (
+    <div className="ph-cast">
+      <div><iframe src={`/?emite=${port}`} title="Lo que se ve en la tele" allow="autoplay" tabIndex={-1} />{on && <b>En la tele</b>}</div>
+      <p>El juego sale de este móvil: no cambies de app ni apagues la pantalla.</p>
+    </div>
+  );
+}
+
+function Frame({ children, status, cast }: { children: ReactNode; status?: ReactNode; cast?: ReactNode }) {
   return (
     <main className="ph">
       <header className="ph-top">
         <strong className="ph-brand">KhameBox</strong>
         {status}
       </header>
+      {cast}
       {children}
     </main>
   );
@@ -97,6 +114,8 @@ function NativeConnect() {
   const [showBt, setShowBt] = useState(false);
   const [url, setUrl] = useState<string | null>(null);
   const [noWifi, setNoWifi] = useState(false);
+  /** Se ha pedido otra pantalla: ya no se vuelve solo a la de la tele. */
+  const [other, setOther] = useState(false);
   const tried = useRef(false);
   useEffect(() => {
     if (on) return;
@@ -114,7 +133,6 @@ function NativeConnect() {
       wifi(list.scanned.host, list.scanned.port);
     }
   }, [list]);
-  if (on) return <Controller room="LOCAL" share={url} onLeave={() => { setOn(false); setUrl(null); }} />;
   const share = () => {
     const at = shareTv();
     setNoWifi(!at);
@@ -122,6 +140,14 @@ function NativeConnect() {
     setUrl(at);
     setOn(true);
   };
+  // El juego se comparte nada más abrir la app: la dirección de la tele funciona sin pulsar nada.
+  useEffect(() => {
+    if (on || other || isTablet || list.scanned || !native?.shareTv) return;
+    share();
+    const id = window.setInterval(share, 2500);
+    return () => clearInterval(id);
+  }, [on, other, list.scanned]);
+  if (on) return <Controller room="LOCAL" share={url} onLeave={() => { setOther(true); setOn(false); setUrl(null); }} />;
   return (
     <Frame>
       <section className="ph-card">
@@ -130,8 +156,8 @@ function NativeConnect() {
           <>
             <h1>Juega en cualquier tele</h1>
             <p>Sin instalar nada en ella: el juego sale de este móvil por la WiFi.</p>
-            <button className="ph-main" onClick={share}>Jugar en la tele</button>
-            {noWifi && <p role="alert"><b>Conecta el móvil a la misma WiFi que la tele y vuelve a pulsar.</b></p>}
+            <button className="ph-main" onClick={() => { setOther(false); share(); }}>Jugar en la tele</button>
+            {noWifi && <p role="alert"><b>Conecta el móvil a la misma WiFi que la tele.</b></p>}
           </>
         )}
         <h1>Elige tu pantalla</h1>
@@ -169,13 +195,14 @@ function ShareCard({ url, onLeave }: { url: string; onLeave: () => void }) {
   const busy = lg === 'searching' || lg === 'accept';
   return (
     <section className="ph-card">
-      <h1>Abre esto en la tele</h1>
-      <ol className="ph-steps"><li>Enciende la tele, en la misma WiFi que el móvil.</li><li>Abre su navegador de internet.</li><li>Escribe esta dirección:</li></ol>
-      <p className="ph-url">{url}</p>
-      {native?.openLg && <button className="ph-main" disabled={busy} onClick={() => native!.openLg!()}>Tengo una tele LG: ábrelo solo</button>}
-      {LG_TEXT[lg] && <p role="status">{LG_TEXT[lg]}</p>}
+      <h1>Juega en la tele</h1>
+      <p>Enciéndela, en la misma WiFi que el móvil.</p>
+      {native?.openLg && <button className="ph-main" disabled={busy} onClick={() => native!.openLg!()}>{busy ? 'Conectando…' : 'Abrir en mi tele LG'}</button>}
+      {LG_TEXT[lg] && <p role="status"><b>{LG_TEXT[lg]}</b></p>}
+      <p>{native?.openLg ? 'En otra tele, abre' : 'Abre'} su navegador de internet y escribe:</p>
+      <p className="ph-url">http://{url}</p>
       <p>En cuanto se abra, aquí saldrá el menú para elegir juego. Deja la app abierta mientras juegas.</p>
-      <button className="ph-plain" onClick={onLeave}>Volver</button>
+      <button className="ph-plain" onClick={onLeave}>Usar un PC u otra pantalla</button>
     </section>
   );
 }
@@ -186,6 +213,8 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const [peer, setPeer] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
   const [title, setTitle] = useState('');
+  const [tv, setTv] = useState<CastInfo & { seen: boolean }>({ on: false, fps: 0, lag: 0, seen: false });
+  const onCast = useCallback((s: CastInfo) => setTv((v) => ({ ...s, seen: v.seen || s.on })), []);
   const [modes, setModes] = useState<CatalogMode[]>([]);
   const [choosing, setChoosing] = useState(true);
   /** Opciones tocadas en cada modo: se conservan entre partidas. */
@@ -214,7 +243,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
     let unanswered = 0;
     let online = false;
     // Se descarga mientras hay conexión, sin esperar a que se pulse el botón.
-    if (!params.has('sim')) loadDetector('GPU').catch(() => {});
+    if (!params.has('sim')) loadDetector().catch(() => {});
     const l = new Link({
       hello: () => ({ role: 'phone', room }),
       onStatus: (s) => {
@@ -265,9 +294,11 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
     tracker.link?.send({ t: 'nav', a });
   };
 
-  const state = link === 'open' ? (peer ? 'ok' : 'wait') : 'off';
-  const label = state === 'ok' ? `Conectado${latency === null ? '' : ` · ${latency} ms`}` : state === 'wait' ? 'Esperando a la TV' : 'Reconectando…';
+  const state = link === 'open' ? (peer && (!share || tv.on) ? 'ok' : 'wait') : 'off';
+  const label = state === 'ok' ? share ? `En la tele${tv.fps ? ` · ${tv.fps} fps · ${tv.lag} ms` : ''}` : `Conectado${latency === null ? '' : ` · ${latency} ms`}` : state === 'wait' ? 'Esperando a la TV' : 'Reconectando…';
   const status = <span className={`ph-link ${state}`} role="status">{label}</span>;
+
+  const cast = share && <Cast port={share.split(':')[1]} on={tv.on} onState={onCast} />;
 
   if (link === 'no-room' || link === 'replaced') {
     return (
@@ -280,7 +311,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
       </Frame>
     );
   }
-  if (share && !peer && !modes.length) return <Frame status={status}><ShareCard url={share} onLeave={onLeave} /></Frame>;
+  if (share && !tv.seen) return <Frame status={status} cast={cast}><ShareCard url={share} onLeave={onLeave} /></Frame>;
   const playing = title === 'Jugando';
   const menu = choosing && peer && modes.length > 0 && !playing;
   const choose = (mode: string, item: string, name: string) => {
@@ -294,9 +325,9 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const retry = () => (native ? void tracker.start() : location.assign(`/movil?sala=${room}`));
   const help = CAMERA_HELP[camera];
   return (
-    <Frame status={status}>
+    <Frame status={status} cast={cast}>
       {menu && <Chooser modes={modes} opts={opts} onOption={(mode, id, v) => setOpts({ ...opts, [mode]: { ...opts[mode], [id]: v } })} onPick={choose} onClose={() => setChoosing(false)} />}
-      <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''}`}>
+      <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''} ${share && playing && cal.done ? 'lean' : ''}`}>
         <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} />
         <Skeleton tracker={tracker} mirror={facing === 'user'} />
         {camera === 'on' && !cal.done && <Silhouette className="ph-sil" />}
@@ -309,7 +340,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
         {camera !== 'on' && (
           <div className="ph-start">
             <h1>{camera === 'starting' ? 'Preparando la cámara…' : 'Apoya el móvil bajo la TV'}</h1>
-            <p>{help ?? 'Vale en vertical o en horizontal. La imagen se analiza aquí mismo y nunca sale del móvil: a la TV solo llegan los movimientos.'}</p>
+            <p>{help ?? 'Vale en vertical o en horizontal. La imagen se analiza aquí mismo y nunca sale del móvil: a la TV solo llega el juego.'}</p>
             {camera === 'offline'
               ? <button className="ph-main" disabled={link !== 'open'} onClick={retry}>{link === 'open' ? 'Reintentar' : 'Esperando conexión…'}</button>
               : camera !== 'starting' && (

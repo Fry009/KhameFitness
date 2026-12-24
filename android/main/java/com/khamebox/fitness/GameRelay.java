@@ -15,7 +15,7 @@ import java.util.Map;
  */
 public final class GameRelay implements LocalServer.WebSocketHandler {
     private static final String GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    private static final int MAX_FRAME = 8192;
+    private static final int MAX_FRAME = 65535; // el acuerdo de vídeo (SDP) ocupa varios KB
 
     private static final class Peer {
         final LocalServer.Conn conn;

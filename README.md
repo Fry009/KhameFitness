@@ -15,17 +15,19 @@ Videojuego 3D de boxeo, ritmo, gimnasio y aventura que se controla moviéndose d
 
 ### En la tele sin instalar nada en ella
 
-Solo hace falta la app del móvil, y que los dos estén en la misma WiFi. El móvil sirve el juego y la tele lo abre en su navegador.
+Solo hace falta la app del móvil, y que los dos estén en la misma WiFi. El móvil dibuja el juego y se lo manda a la tele como vídeo en directo; la tele solo lo enseña en su navegador.
 
-1. Abre KhameBox en el móvil y pulsa **Jugar en la tele**.
+1. Abre KhameBox en el móvil.
 2. Abre el juego en la tele:
-   - **LG**: pulsa **Tengo una tele LG: ábrelo solo** y acepta el aviso que sale en la tele.
+   - **LG**: pulsa **Abrir en mi tele LG** y acepta el aviso que sale en la tele.
    - **Otras**: abre el navegador de la tele y escribe la dirección que muestra el móvil, por ejemplo `192.168.0.20:8000`.
 3. Elige el juego en el móvil. Ahí mismo están sus opciones: primera o tercera persona, dificultad, asaltos, velocidad o tipo de rutina.
 4. Apóyalo bajo la tele, con la cámara hacia ti, y aléjate hasta que se te vea entero.
 5. Sale tu personaje, cuenta atrás de 5 segundos y a jugar.
 
-Al terminar la partida, el móvil vuelve a mostrar los juegos. Deja la app abierta mientras juegas. El navegador de la tele necesita WebGL 2 (2021 o posterior).
+Al terminar la partida, el móvil vuelve a mostrar los juegos. No cambies de app mientras juegas: es el móvil quien dibuja y la partida se pausa. El progreso se guarda en el móvil.
+
+Para que responda antes, activa el **Modo Juego** de la tele. Arriba, el móvil muestra las imágenes por segundo y el retraso aproximado del vídeo.
 
 ### TV + móvil
 
@@ -131,6 +133,7 @@ cámara → MediaPipe → calibración → reconocedor →  red  → InputBus �
 |---|---|
 | `src/pose` | Suavizado, nivelado de cámara, calibración y reconocimiento. Sin dependencias: se prueba sin cámara |
 | `src/mobile` | Interfaz móvil, cámara y MediaPipe |
+| `src/cast` | Emisión a la tele: el 3D y el sonido por WebRTC, y los marcadores aparte como texto para que salgan nítidos |
 | `src/net` | Protocolo (poses binarias de 282 bytes + eventos) y reconexión |
 | `src/engine` | Entrada única, teclado, física ligera y piezas 3D comunes |
 | `src/characters` | Personaje GLB y su animación a partir de 33 puntos |

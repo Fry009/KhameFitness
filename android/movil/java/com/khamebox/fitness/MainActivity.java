@@ -45,6 +45,8 @@ public final class MainActivity extends GameActivity {
 
     private LocalServer server;
     private final GameRelay allInOne = new GameRelay();
+    /** Une el juego, que se dibuja aquí, con la tele que lo enseña: solo pasa el acuerdo de la emisión. */
+    private final GameRelay cast = new GameRelay();
     private volatile Dialer target;
     private volatile String scanned = "null";
     private final Map<String, String> found = new ConcurrentHashMap<>();
@@ -101,7 +103,7 @@ public final class MainActivity extends GameActivity {
     }
 
     private synchronized void stopSharing() {
-        allInOne.remoteScreen = false;
+        cast.remoteScreen = false;
         if (screen != null) screen.close();
         screen = null;
     }
@@ -212,13 +214,14 @@ public final class MainActivity extends GameActivity {
             synchronized (MainActivity.this) {
                 try {
                     if (screen == null) {
-                        screen = new LocalServer(getAssets(), true, new int[] {8000, 8888, 8899, 0}, allInOne, () -> "{\"phoneUrls\":[],\"direct\":true}");
+                        screen = new LocalServer(getAssets(), true, new int[] {8000, 8888, 8899, 0}, cast, () -> "{\"phoneUrls\":[],\"direct\":true}");
                         screen.shared = true;
+                        screen.home = "/ver";
                     }
                 } catch (IOException e) {
                     return "null";
                 }
-                allInOne.remoteScreen = true;
+                cast.remoteScreen = true;
                 target = null;
                 return Radio.json(ip + ":" + screen.port());
             }
@@ -227,7 +230,7 @@ public final class MainActivity extends GameActivity {
         @JavascriptInterface public void openLg() {
             String ip = wifiAddress();
             LocalServer s = screen;
-            if (ip != null && s != null) lg.open("http://" + ip + ":" + s.port() + "/");
+            if (ip != null && s != null) lg.open("http://" + ip + ":" + s.port() + "/ver");
         }
 
         @JavascriptInterface public String lgState() { return lg.state; }

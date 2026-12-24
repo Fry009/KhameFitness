@@ -6,7 +6,7 @@ import { BodyAnimator } from '../pose/simulator';
 import { projectToImage } from '../pose/synth';
 import { neutralBody, type Move, type PoseFrame } from '../pose/types';
 import { Store } from '../engine/store';
-import { Detector, openCamera, toFrame } from './detector';
+import { loadDetector, openCamera } from './detector';
 import type { Facing } from './wide';
 
 /** El detector no se pudo descargar: es un fallo de conexión, no de la cámara. */
@@ -86,9 +86,9 @@ export class Tracker {
         else s.getTracks().forEach((t) => t.stop());
         return s;
       });
-      const [stream, detector] = await Promise.all([
+      const [stream, detect] = await Promise.all([
         opening,
-        Detector.create().catch((cause) => { throw new OfflineError('detector', { cause }); }),
+        loadDetector().catch((cause) => { throw new OfflineError('detector', { cause }); }),
       ]);
       const video = this.video();
       if (run !== this.run || !video) return stream.getTracks().forEach((t) => t.stop());
@@ -104,22 +104,26 @@ export class Tracker {
       this.state.set({ camera: 'on' });
       this.recalibrate();
       let last = -1;
+      let busy = false;
+      let broken = 0;
       const probe = document.createElement('canvas');
       probe.width = probe.height = 12;
       let probed = 0;
       const tick = () => {
         if (run !== this.run) return;
         requestAnimationFrame(tick);
-        if (video.readyState < 2 || video.currentTime === last || document.hidden) return;
+        if (busy || video.readyState < 2 || video.currentTime === last || document.hidden) return;
         last = video.currentTime;
         const now = performance.now();
         const aspect = video.videoWidth / video.videoHeight;
-        let frame: PoseFrame | null = null;
-        try {
-          frame = toFrame(detector.detect(video, now), now, aspect);
-        } catch {
-          return; // un fotograma corrupto no debe parar la partida
-        }
+        busy = true;
+        detect(video, now, aspect).then((frame) => {
+          if (run === this.run) this.process(frame, now, aspect);
+        }).catch((e) => {
+          // Un fotograma corrupto no para la partida; si se cayó el detector entero, se vuelve a abrir.
+          console.warn(e);
+          if (run === this.run && ++broken > 20) void this.start();
+        }).finally(() => { busy = false; });
         if (now - probed > 1500) {
           probed = now;
           const c = probe.getContext('2d', { willReadFrequently: true })!;
@@ -129,7 +133,6 @@ export class Tracker {
           for (let i = 0; i < d.length; i += 4) sum += d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
           this.light = sum / 144 / 255;
         }
-        this.process(frame, now, aspect);
       };
       tick();
     } catch (e) {

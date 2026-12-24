@@ -16,9 +16,12 @@ export type WireMessage =
   /** Juegos disponibles, para elegirlos desde el móvil, y la elección de vuelta. */
   | { t: 'catalog'; modes: CatalogMode[] }
   | { t: 'choose'; mode: string; item: string; opts?: Record<string, string> }
+  /** Acuerdo de la emisión en directo entre el móvil y la tele. */
+  | { t: 'rtc'; d: RtcData }
   | { t: 'ping'; at: number; rtt: number }
   | { t: 'pong'; at: number };
 
+export interface RtcData { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }
 export interface CatalogMode { id: string; name: string; items: { id: string; name: string; note?: string; off?: boolean }[]; options?: CatalogOption[] }
 export interface CatalogOption { id: string; name: string; value: string; values: { v: string; name: string }[] }
 

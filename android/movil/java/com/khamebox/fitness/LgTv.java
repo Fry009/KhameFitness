@@ -14,8 +14,12 @@ import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.security.cert.X509Certificate;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509TrustManager;
@@ -40,6 +44,7 @@ final class LgTv {
         new Thread(() -> {
             try {
                 Set<InetAddress> found = search();
+                if (found.isEmpty()) found = sweep(url);
                 String result = "none";
                 for (InetAddress tv : found) {
                     result = launch(tv, url);
@@ -74,6 +79,26 @@ final class LgTv {
                 } catch (SocketTimeoutException ignored) { }
             }
         }
+        return found;
+    }
+
+    /** Hay routers que no dejan pasar la búsqueda: se prueba el puerto del mando en cada dirección de la WiFi. */
+    private static Set<InetAddress> sweep(String url) throws IOException {
+        Set<InetAddress> found = Collections.synchronizedSet(new LinkedHashSet<>());
+        String net = java.net.URI.create(url).getHost();
+        net = net.substring(0, net.lastIndexOf('.') + 1);
+        ExecutorService pool = Executors.newFixedThreadPool(48);
+        for (int i = 1; i < 255; i++) {
+            final String host = net + i;
+            pool.execute(() -> {
+                try (Socket s = new Socket()) {
+                    s.connect(new InetSocketAddress(host, 3001), 600);
+                    found.add(InetAddress.getByName(host));
+                } catch (IOException ignored) { }
+            });
+        }
+        pool.shutdown();
+        try { pool.awaitTermination(8, TimeUnit.SECONDS); } catch (InterruptedException e) { throw new IOException(e); }
         return found;
     }
 

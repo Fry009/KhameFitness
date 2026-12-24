@@ -3,6 +3,8 @@ import type { WireMessage } from './protocol';
 export type LinkStatus = 'connecting' | 'open' | 'closed' | 'replaced' | 'no-room';
 
 interface Options {
+  /** Otro servidor distinto del que sirve la página. */
+  url?: string;
   hello: () => Record<string, unknown>;
   onMessage: (msg: WireMessage) => void;
   onBinary?: (data: ArrayBuffer) => void;
@@ -30,7 +32,7 @@ export class Link implements Sender {
 
   private connect() {
     this.opts.onStatus('connecting');
-    const ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
+    const ws = new WebSocket(this.opts.url ?? `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`);
     ws.binaryType = 'arraybuffer';
     this.ws = ws;
     ws.onopen = () => {

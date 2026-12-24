@@ -1,6 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { castPort, castTune } from '../cast/caster';
 import { save } from '../fitness/db';
 import { punchy } from './cinema';
 import { Debris, Spring } from './physics';
@@ -9,27 +10,51 @@ import { Store, useStore } from './store';
 /** Se apaga solo si el equipo no llega: antes se pierde el posproceso que la nitidez. */
 export const cinema = new Store<{ ok: boolean }>({ ok: true });
 
+/** Resolución del lienzo. Va como propiedad del Canvas: si se cambia por dentro, React la deshace al repintar. */
+export const resolution = new Store<{ dpr: number }>({ dpr: 1 });
+/** Emitiendo se dibuja a 768x432 y no se cambia en marcha: los marcadores van aparte, nítidos, y a algunas teles les sienta mal que cambie el vídeo. */
+const CAST_DPR = castTune.dpr;
+
+/** Emitiendo, el juego va a un ritmo fijo: dibujar de más le quita la gráfica al detector y el muñeco te sigue tarde. */
+export function CastPace() {
+  const advance = useThree((s) => s.advance);
+  useEffect(() => {
+    let raf = 0;
+    let last = 0;
+    const step = 1000 / castTune.fps;
+    const tick = (t: number) => {
+      raf = requestAnimationFrame(tick);
+      if (t - last < step - 3) return;
+      last = t;
+      advance(t / 1000);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [advance]);
+  return null;
+}
+
 /** Baja la resolución si la TV no llega a ~50 fps y la recupera si sobra margen. */
 export function AdaptiveQuality() {
-  const setDpr = useThree((s) => s.setDpr);
+  const setDpr = (dpr: number) => resolution.set({ dpr });
   const quality = useStore(save, (s) => s.profile.settings.quality);
   const state = useRef({ dpr: 1, t: 0, n: 0, calm: 0 });
   useEffect(() => {
     // Una TV 4K declara DPR 2: 1.5 ya se ve nítido a distancia de sofá.
     const max = Math.min(window.devicePixelRatio || 1, 1.5);
-    state.current.dpr = quality === 'alta' ? max : quality === 'baja' ? 0.6 : Math.min(1, max);
+    state.current.dpr = castPort ? (quality === 'alta' ? 1 : CAST_DPR) : quality === 'alta' ? max : quality === 'baja' ? 0.6 : Math.min(1, max);
     setDpr(state.current.dpr);
-  }, [quality, setDpr]);
+  }, [quality]);
   useFrame((_, dt) => {
     const s = state.current;
-    if (quality !== 'auto' || dt > 0.5) return;
+    if (castPort || quality !== 'auto' || dt > 0.5) return;
     s.t += dt;
     if (++s.n < 90) return;
     const fps = s.n / s.t;
     s.t = s.n = 0;
     if (fps < 45 && cinema.get().ok) cinema.set({ ok: false });
-    else if (fps < 45 && s.dpr > 0.5) {
-      s.dpr = Math.max(0.5, s.dpr - 0.15);
+    else if (fps < 45 && s.dpr > 0.4) {
+      s.dpr = Math.max(0.4, s.dpr - 0.15);
       s.calm = 0;
       setDpr(s.dpr);
     } else if (fps > 57 && s.dpr < 1 && ++s.calm > 6) {

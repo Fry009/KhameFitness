@@ -110,12 +110,12 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
 
   useMoves((m) => {
     if (m.k !== 'punch') return;
-    run.punch(m.hand, m.type, audio.position());
+    run.punch(m.hand, m.type, audio.position() - audio.lag);
   });
 
   useGameLoop(session, () => {
     const now = audio.position();
-    run.update(now, input.body);
+    run.update(now - audio.lag, input.body); // se juzga lo que el jugador está viendo, no lo que aún va de camino a la tele
     for (const e of run.drain()) {
       if (e.e === 'judge') {
         if (e.judge === 'fallo') audio.fx('miss');

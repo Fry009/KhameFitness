@@ -1,7 +1,7 @@
-import type { NavAction } from '../net/protocol';
 import { BodyAnimator } from '../pose/simulator';
 import { neutralBody, type Hand, type KickType, type PunchType } from '../pose/types';
 import { input } from './input';
+import { NAV, TV_BACK_CODES } from './keys';
 
 const PUNCHES: Record<string, [Hand, PunchType]> = {
   KeyJ: ['L', 'jab'], KeyK: ['R', 'cross'],
@@ -9,13 +9,6 @@ const PUNCHES: Record<string, [Hand, PunchType]> = {
   KeyN: ['L', 'uppercut'], KeyM: ['R', 'uppercut'],
 };
 const KICKS: Record<string, [Hand, KickType]> = { KeyZ: ['L', 'front'], KeyX: ['R', 'front'], KeyF: ['L', 'round'], KeyG: ['R', 'round'] };
-const NAV: Record<string, NavAction> = {
-  ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right',
-  Enter: 'ok', NumpadEnter: 'ok', Escape: 'back', Backspace: 'back', KeyP: 'pause',
-  GoBack: 'back', BrowserBack: 'back', // mandos de Android TV
-};
-const TV_BACK_CODES = new Set([10009, 461]); // Tizen y webOS
-
 export const KEY_HELP: [string, string][] = [
   ['J / K', 'Jab izquierdo / directo derecho'],
   ['U / I', 'Gancho izquierdo / derecho'],

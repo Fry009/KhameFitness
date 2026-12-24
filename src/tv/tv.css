@@ -114,6 +114,8 @@
 .warnbar { position: absolute; left: 0; right: 0; bottom: 0; padding: .4rem; text-align: center; background: var(--gold); color: var(--ink); font-weight: 650; }
 .fatal { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 2rem; text-align: center; font-size: 1.2rem; } .fatal p { margin-top: 1rem; max-width: 34em; }
 .touch-pause { display: none; }
+.casting .stage { visibility: hidden; }
+.cast-video { object-fit: cover; background: #bfe6fb; }
 
 /* Tablet: pausa táctil y, en vertical, menús apilados. */
 @media (pointer: coarse) {

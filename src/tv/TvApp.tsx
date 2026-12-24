@@ -2,8 +2,9 @@ import { Canvas } from '@react-three/fiber';
 import { Component, lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
 import { audio } from '../audio/audio';
 import { input } from '../engine/input';
+import { castPort, castTune, startCast } from '../cast/caster';
 import { startKeyboard } from '../engine/keyboard';
-import { AdaptiveQuality, cinema, useShadows } from '../engine/scene';
+import { AdaptiveQuality, CastPace, cinema, resolution, useShadows } from '../engine/scene';
 import { useStore } from '../engine/store';
 import { loadSave, save } from '../fitness/db';
 import '../engine/shading';
@@ -39,13 +40,15 @@ const Cinema = lazy(() => import('../engine/cinema'));
 
 function Stage() {
   const { node } = useStore(stage, (s) => s);
+  const dpr = useStore(resolution, (s) => s.dpr);
   const shadows = useShadows();
   const rich = useStore(cinema, (s) => s.ok);
   const alta = useStore(save, (s) => s.profile.settings.quality === 'alta');
   return (
-    <Canvas className="stage" flat shadows={shadows ? 'percentage' : false} camera={{ fov: 50, near: 0.08, far: 340, position: [0, 1.5, 4] }}
-      gl={{ antialias: true, powerPreference: 'high-performance', stencil: false }}>
+    <Canvas className="stage" flat dpr={dpr} shadows={shadows ? 'percentage' : false} camera={{ fov: 50, near: 0.08, far: 340, position: [0, 1.5, 4] }}
+      frameloop={castPort ? 'never' : 'always'} gl={{ antialias: !castPort || castTune.smooth, powerPreference: 'high-performance', stencil: false }}>
       <AdaptiveQuality />
+      {!!castPort && <CastPace />}
       <Suspense fallback={null}>{node}</Suspense>
       {shadows && (rich || alta) && <Suspense fallback={null}><Cinema /></Suspense>}
     </Canvas>
@@ -100,6 +103,7 @@ export default function TvApp() {
   const settings = useStore(save, (s) => s.profile.settings);
   const was = useRef(false);
   useConnection();
+  useEffect(() => (castPort && ready ? startCast() : undefined), [ready]);
   useEffect(() => {
     // Botón Atrás de la app de Android: en el inicio devuelve false y la app se cierra.
     Object.assign(window, {

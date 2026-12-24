@@ -34,18 +34,24 @@ export function aim(out: THREE.Quaternion, y: THREE.Vector3, z: THREE.Vector3) {
 }
 
 /** Todo para la derecha; la izquierda es el espejo. `palm`: hacia dónde mira la palma. */
-interface Stroke { path: THREE.CatmullRomCurve3; time: number; pole: THREE.Vector3; palm: THREE.Vector3; point: THREE.Vector3; turn: number }
+interface Stroke {
+  /** Hacia dónde se abre el arco antes de llegar, y punto de impacto. */
+  via: THREE.Vector3; hit: THREE.Vector3;
+  /** Lo que sigue de largo tras el impacto. */
+  carry: THREE.Vector3;
+  time: number; pole: THREE.Vector3; palm: THREE.Vector3; point: THREE.Vector3; turn: number;
+}
 const curve = (...p: THREE.Vector3[]) => new THREE.CatmullRomCurve3(p, false, 'centripetal');
 type StrokeId = PunchType | 'wave';
 const STROKES: Record<StrokeId, Stroke> = {
   // Recto: el puño gira hasta dejar la palma abajo.
-  jab: { path: curve(V(0.12, -0.2, -0.5), V(0.05, -0.1, -0.86)), time: 0.3, pole: V(0.5, -1, 0.1), palm: V(-0.1, -1, 0), point: V(-0.05, 0.05, -1), turn: 0.09 },
-  cross: { path: curve(V(0.14, -0.2, -0.48), V(0.02, -0.09, -0.9)), time: 0.34, pole: V(0.7, -0.8, 0.1), palm: V(-0.1, -1, 0), point: V(-0.1, 0.05, -1), turn: 0.15 },
-  // Gancho: codo a la altura del hombro y el puño barre en arco de fuera adentro.
-  hook: { path: curve(V(0.42, -0.2, -0.48), V(0.36, -0.12, -0.66), V(0.1, -0.09, -0.72), V(-0.12, -0.11, -0.6)), time: 0.44, pole: V(1, 0.45, 0.1), palm: V(0, -1, 0.25), point: V(-1, 0.05, -0.2), turn: 0.13 },
-  // Uppercut: baja, y sube con la palma hacia uno mismo.
-  uppercut: { path: curve(V(0.17, -0.5, -0.42), V(0.12, -0.42, -0.6), V(0.04, -0.12, -0.68), V(0.01, 0.02, -0.62)), time: 0.44, pole: V(0.35, -1, 0.2), palm: V(0, 0.2, 1), point: V(-0.1, 1, -0.15), turn: 0.1 },
-  wave: { path: curve(V(0.12, -0.36, -0.36), V(0.085, -0.17, -0.74)), time: 0.7, pole: V(1, -0.7, 0), palm: V(0, 0.1, -1), point: V(0.12, 1, -0.45), turn: 0.08 },
+  jab: { via: V(0.12, -0.18, -0.62), hit: V(0.05, -0.1, -0.86), carry: V(0, 0, 0), time: 0.32, pole: V(0.5, -1, 0.1), palm: V(-0.1, -1, 0), point: V(-0.05, 0.05, -1), turn: 0.09 },
+  cross: { via: V(0.14, -0.18, -0.62), hit: V(0.02, -0.09, -0.9), carry: V(0, 0, 0), time: 0.36, pole: V(0.7, -0.8, 0.1), palm: V(-0.1, -1, 0), point: V(-0.1, 0.05, -1), turn: 0.15 },
+  // Gancho corto: el codo sube y el puño entra en arco hasta el centro, sin cruzar toda la pantalla.
+  hook: { via: V(0.44, -0.12, -0.62), hit: V(0.05, -0.1, -0.76), carry: V(-0.08, -0.01, 0.03), time: 0.42, pole: V(1, 0.1, 0.15), palm: V(-0.1, -0.75, 0.65), point: V(-0.9, 0.05, -0.55), turn: 0.13 },
+  // Uppercut: baja un poco y sube por el centro, con la palma hacia uno mismo.
+  uppercut: { via: V(0.15, -0.56, -0.68), hit: V(0.05, -0.12, -0.74), carry: V(-0.01, 0.07, 0.04), time: 0.42, pole: V(0.25, -1, 0.1), palm: V(-0.15, 0.2, 1), point: V(-0.1, 1, -0.4), turn: 0.1 },
+  wave: { via: V(0.12, -0.36, -0.4), hit: V(0.085, -0.17, -0.74), carry: V(0, 0, 0), time: 0.7, pole: V(1, -0.7, 0), palm: V(0, 0.1, -1), point: V(0.12, 1, -0.45), turn: 0.08 },
 };
 
 const SHOULDER = V(0.2, -0.34, -0.2);
@@ -67,6 +73,8 @@ export class ArmPose {
   private palm = GUARD_PALM.clone();
   private stroke: Stroke | null = null;
   private t = 0;
+  /** Dónde estaba la mano al reconocerse el golpe: de ahí sale, sin saltos. */
+  private from = V(0, 0, 0);
   private started = false;
   private a = V(0, 0, 0);
   private b = V(0, 0, 0);
@@ -79,6 +87,8 @@ export class ArmPose {
   strike(id: StrokeId) {
     this.stroke = STROKES[id];
     this.t = 0;
+    this.from.copy(this.wrist);
+    this.from.x *= this.s;
   }
 
   /** `lead`: adelanto del otro hombro; al golpear gira todo el tronco. `away`: brazos abiertos, al patear. */
@@ -106,8 +116,8 @@ export class ArmPose {
       this.t += dt / stroke.time;
       if (this.t >= 1) this.stroke = null;
       else {
-        w = ramp(this.t, 0, 0.14) * (1 - ramp(this.t, 0.58, 1));
-        p = ramp(this.t, 0.04, 0.42);
+        w = ramp(this.t, 0, 0.12) * (1 - ramp(this.t, 0.52, 1));
+        p = clamp01(this.t / 0.34);
         turn = stroke.turn * w;
       }
     }
@@ -121,7 +131,13 @@ export class ArmPose {
     wrist.y -= away * 0.06;
     const dirPole = b.copy(pole);
     if (stroke && w) {
-      stroke.path.getPoint(p, a);
+      // Curva desde la mano hasta el impacto. Si el brazo ya venía cerca, el arco se queda corto y no se repite el golpe.
+      const { via, hit, carry } = stroke;
+      const { from } = this;
+      const e = p * (2 - p);
+      const open = ramp(from.distanceTo(hit), 0.1, 0.38);
+      a.copy(hit).lerp(via, open).multiplyScalar(2 * e * (1 - e)).addScaledVector(from, (1 - e) ** 2).addScaledVector(hit, e * e);
+      a.addScaledVector(carry, ramp(this.t, 0.3, 0.55));
       a.x *= s;
       wrist.lerp(a, w);
       dirPole.lerp(stroke.pole, w);

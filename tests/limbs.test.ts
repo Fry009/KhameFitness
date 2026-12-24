@@ -41,6 +41,27 @@ describe('brazos en primera persona', () => {
     const far = (t: PunchType) => Math.min(...film('L', t).map((x) => x.wrist.z));
     expect(far('jab')).toBeLessThan(far('hook') - 0.05);
   });
+  it('si el golpe se reconoce tarde, sigue desde la mano sin saltar ni repetirse', () => {
+    for (const type of ['hook', 'uppercut'] as PunchType[]) {
+      // El brazo real ya está al final del golpe cuando llega el aviso.
+      const late = synthPose({ ...restState(), punchR: { type, p: 0.55 } });
+      const arm = new ArmPose('R');
+      for (let i = 0; i < 60; i++) arm.update(late, 1 / 60);
+      let last = arm.wrist.clone();
+      const start = last.clone();
+      arm.strike(type);
+      let jump = 0;
+      let out = 0;
+      for (let i = 0; i < 40; i++) {
+        arm.update(late, 1 / 60);
+        jump = Math.max(jump, arm.wrist.distanceTo(last));
+        out = Math.max(out, type === 'hook' ? arm.wrist.x - start.x : start.y - arm.wrist.y);
+        last = arm.wrist.clone();
+      }
+      expect(jump, type).toBeLessThan(0.09);
+      expect(out, type).toBeLessThan(0.16);
+    }
+  });
   it('en guardia los guantes no se atraviesan', () => {
     expect(settle('R').wrist.x - settle('L').wrist.x).toBeGreaterThan(0.18);
   });

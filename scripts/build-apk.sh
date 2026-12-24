@@ -6,6 +6,8 @@
 #   D8_JAR       r8.jar (o `d8` en el PATH)
 #   aapt2, zipalign y apksigner en el PATH
 #
+# DEBUG=1 permite inspeccionar las apps por USB (solo para pruebas; nunca afecta al AAB).
+#
 # AAB=1 compila además apk/KhameFitness.aab para Google Play. Necesita BUNDLETOOL (bundletool-all.jar) y la
 # clave de subida, descrita en KB_UPLOAD (por defecto ~/Documents/claves/khamefitness-keystore.properties).
 set -euo pipefail
@@ -39,7 +41,7 @@ build() { # carpeta, nombre del APK
   mkdir -p "$out/classes" "$out/dex"
   aapt2 compile --dir android/main/res -o "$out/main.zip"
   aapt2 compile --dir "android/$app/res" -o "$out/app.zip"
-  aapt2 link -o "$out/base.apk" -I "$ANDROID_JAR" --manifest "android/$app/AndroidManifest.xml" \
+  aapt2 link ${DEBUG:+--debug-mode} -o "$out/base.apk" -I "$ANDROID_JAR" --manifest "android/$app/AndroidManifest.xml" \
     --min-sdk-version 26 --target-sdk-version 36 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
     -A "$BUILD/assets" "$out/main.zip" "$out/app.zip"
   javac -nowarn -Xlint:-options -source 11 -target 11 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$out/classes" \

@@ -6,9 +6,13 @@ const LOOKAHEAD = 0.18;
 class AudioEngine {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  private limiter!: DynamicsCompressorNode;
   private music!: GainNode;
   private sfx!: GainNode;
   private noise!: AudioBuffer;
+  private out: MediaStreamAudioDestinationNode | null = null;
+  /** Segundos que tarda en verse y oírse lo que suena ahora (0 salvo al emitir a otra pantalla). */
+  lag = 0;
   private volumes = { music: 0.6, sfx: 0.8 };
 
   private song: Song | null = null;
@@ -28,7 +32,7 @@ class AudioEngine {
       if (!Ctor) return;
       const ctx = new Ctor({ latencyHint: 'interactive' });
       this.ctx = ctx;
-      const limiter = ctx.createDynamicsCompressor();
+      const limiter = (this.limiter = ctx.createDynamicsCompressor());
       limiter.threshold.value = -10;
       limiter.ratio.value = 8;
       this.master = ctx.createGain();
@@ -50,6 +54,18 @@ class AudioEngine {
     if (!this.ctx || !this.song || this.startAt) return;
     this.startAt = this.ctx.currentTime - (performance.now() - this.wallStart) / 1000;
     this.step = Math.max(0, Math.ceil(this.position() / this.stepLength()));
+  }
+
+  /** Saca el sonido por la emisión en vez de por este aparato. */
+  stream() {
+    this.unlock();
+    if (!this.ctx) return null;
+    if (!this.out) {
+      this.out = this.ctx.createMediaStreamDestination();
+      this.limiter.disconnect();
+      this.limiter.connect(this.out);
+    }
+    return this.out.stream;
   }
 
   setVolumes(music: number, sfx: number) {

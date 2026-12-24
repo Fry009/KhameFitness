@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { castPort, castTune } from '../cast/caster';
 
 /**
  * Acabado común de todos los materiales con luz, en un solo sitio y sin texturas que descargar:
@@ -37,13 +38,15 @@ const BODY = /* glsl */`
 }
 #endif
 `;
+/** Emitiendo a la tele, la veta fina se pierde al comprimir el vídeo y solo gasta gráfica. */
+const body = castPort ? (castTune.rim ? '' : '#define KB_OWN_RIM\n') + BODY.replace(/float kbFine = .*/, 'float kbFine = .5;') : BODY;
 let done = false;
 /** Hay que llamarlo antes de compilar el primer material. */
 export function installShading() {
   if (done) return;
   done = true;
   THREE.ShaderChunk.common += HEAD;
-  THREE.ShaderChunk.opaque_fragment = BODY + THREE.ShaderChunk.opaque_fragment;
+  THREE.ShaderChunk.opaque_fragment = body + THREE.ShaderChunk.opaque_fragment;
 }
 /** Intensidad de la veta, para `defines` de un material. */
 export const grain = (amount: number) => ({ GRAIN: amount.toFixed(2) });

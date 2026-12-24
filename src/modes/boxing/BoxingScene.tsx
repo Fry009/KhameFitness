@@ -308,7 +308,7 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           impact.glow = view === 'first' ? 0.3 : 1;
           impact.hit(match.foeX * 0.5, y, -0.25, (view === 'first' ? 0.42 : 0.85) * ((kick ? 1.15 : 0.6) + e.power * 0.5 + (e.counter ? 0.3 : 0)), kick ? '#ff9a4a' : e.counter ? '#ffd23f' : '#ffe6a0');
           debris.burst(match.foeX * 0.5, y, -0.45, 4 + Math.round(e.power * 7), 1.6 + e.power * 2, e.counter ? '#ffc531' : '#fffaf0', 0.045);
-          if (flash.current && settings.lights) flash.current.intensity = (4 + e.power * 8) * (view === 'first' ? 0.3 : 1);
+          if (flash.current && settings.lights) flash.current.intensity = (4 + e.power * 8) * (view === 'first' ? 0.1 : 1);
           pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : e.body && e.type !== 'front' ? `${NAMES[e.type]} al cuerpo` : NAMES[e.type], e.counter ? 'great' : 'good', 600);
           break;
         }
