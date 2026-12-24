@@ -8,7 +8,7 @@ import { Btn, useMenu } from '../nav';
 
 const MODES = [
   { id: 'boxing', text: 'Nueve rivales, tres cinturones' },
-  { id: 'rhythm', text: 'Pega al compás del neón' },
+  { id: 'rhythm', text: 'Pega al compás de la música' },
   { id: 'gym', text: 'Rutinas de 5 a 30 minutos' },
   { id: 'adventure', text: 'Corre por seis mundos' },
 ] as const;

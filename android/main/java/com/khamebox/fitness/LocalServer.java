@@ -183,6 +183,7 @@ public final class LocalServer implements Closeable {
             case "svg": return "image/svg+xml";
             case "woff2": return "font/woff2";
             case "glb": return "model/gltf-binary";
+            case "webp": return "image/webp";
             case "webmanifest": return "application/manifest+json";
             default: return "application/octet-stream";
         }

@@ -34,7 +34,8 @@ export class Rig {
       const color = (src as THREE.MeshStandardMaterial).color.clone();
       const m = src.name === 'gloves'
         ? new THREE.MeshPhongMaterial({ color, shininess: 70, specular: 0x555555 })
-        : new THREE.MeshLambertMaterial({ color });
+        : new THREE.MeshPhongMaterial({ color, shininess: 28, specular: 0x1c1c1c }); // brillo leve de juguete
+      m.side = src.side;
       m.name = src.name;
       if (opts.ghost) {
         m.transparent = true;
@@ -73,7 +74,7 @@ export class Rig {
     this.look = look;
     for (const m of this.materials) {
       const key = TINTS[m.name];
-      if (key) (m as THREE.MeshLambertMaterial).color.set(look[key] as string);
+      if (key) (m as THREE.MeshPhongMaterial).color.set(look[key] as string);
     }
     this.parts.head.traverse((o) => {
       if (o.name.startsWith('hair_') && !o.name.startsWith(`hair_${look.hair}`)) o.visible = false;

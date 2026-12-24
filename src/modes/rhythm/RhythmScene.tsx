@@ -6,6 +6,7 @@ import type { Song } from '../../audio/songs';
 import { input } from '../../engine/input';
 import { Debris } from '../../engine/physics';
 import { DebrisMesh, FirstPersonGloves, Shake } from '../../engine/scene';
+import { HAZE, Park, Sky } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
@@ -17,6 +18,8 @@ export const RIGHT = '#2f8bff';
 const TINT = { L: LEFT, R: RIGHT };
 const HIT_Z = -1.05;
 const POOL = 24;
+/** La bahía queda muy abajo: se juega volando sobre ella. */
+const BELOW: [number, number, number] = [6, -17, -8];
 const SHAPES: NoteShape[] = ['recto', 'gancho', 'uppercut'];
 
 function chevron() {
@@ -32,13 +35,13 @@ function chevron() {
   return g;
 }
 
-/** Fondo: pasillo de arcos que laten con el compás. */
+/** Pista de cristal sobre la bahía, con arcos de colores que laten con el compás. */
 function Tunnel({ song, lights }: { song: Song; lights: boolean }) {
   const arcs = useRef<THREE.InstancedMesh>(null);
-  const floor = useRef<THREE.GridHelper>(null);
+  const floor = useRef<THREE.InstancedMesh>(null);
   const mat = useRef<THREE.MeshBasicMaterial>(null);
   const o = useMemo(() => new THREE.Object3D(), []);
-  const tones = useMemo(() => ['#ff4fa0', '#38e1ff', '#ffd23f'].map((c) => new THREE.Color(c)), []);
+  const tones = useMemo(() => ['#ff7fb0', '#ffffff', '#ffd23f'].map((c) => new THREE.Color(c)), []);
   useFrame(() => {
     const t = Math.max(0, audio.position());
     const beat = (t * song.bpm) / 60;
@@ -54,20 +57,29 @@ function Tunnel({ song, lights }: { song: Song; lights: boolean }) {
     arcs.current!.instanceMatrix.needsUpdate = true;
     arcs.current!.instanceColor!.needsUpdate = true;
     // Pulso suave, nunca un destello: como mucho un 25 % de variación por tiempo.
-    mat.current!.opacity = lights ? 0.6 + 0.25 * (1 - (beat % 1)) : 0.55;
-    floor.current!.position.z = -28 + ((beat * 1.5) % 2);
+    mat.current!.opacity = lights ? 0.75 + 0.25 * (1 - (beat % 1)) : 0.85;
+    floor.current!.position.z = (beat * 1.5) % 4;
   });
   return (
     <>
       <instancedMesh ref={arcs} args={[undefined, undefined, 14]} frustumCulled={false}>
-        <torusGeometry args={[5.4, 0.06, 6, 4]} />
+        <torusGeometry args={[5.4, 0.1, 10, 4]} />
         <meshBasicMaterial ref={mat} transparent opacity={0.6} />
       </instancedMesh>
-      <gridHelper ref={floor} args={[70, 35, '#38e1ff', '#28407a']} position={[0, -0.02, -28]} />
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.05, -28]}>
-        <planeGeometry args={[70, 70, 14, 14]} />
-        <meshBasicMaterial color="#0d1030" />
+        <planeGeometry args={[7.2, 70]} />
+        <meshBasicMaterial color="#ffffff" transparent opacity={0.5} depthWrite={false} />
       </mesh>
+      {[-3.6, 3.6].map((x) => (
+        <mesh key={x} position={[x, 0, -28]}><boxGeometry args={[0.16, 0.16, 70]} /><meshLambertMaterial color="#ffffff" /></mesh>
+      ))}
+      <instancedMesh ref={(m) => {
+        floor.current = m;
+        for (let i = 0; m && i < 16; i++) m.setMatrixAt(i, o.matrix.makeTranslation(0, -0.03, -i * 4));
+      }} args={[undefined, undefined, 16]} frustumCulled={false}>
+        <boxGeometry args={[7, 0.02, 0.12]} />
+        <meshBasicMaterial color="#ffffff" />
+      </instancedMesh>
     </>
   );
 }
@@ -139,10 +151,13 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
       const k = (note.hand === 'L' ? 0 : 3) + SHAPES.indexOf(note.shape);
       if (n[k] >= POOL) continue;
       const appear = Math.min(1, (now + approach - note.t) * 4);
-      o.position.set(note.x, note.y, HIT_Z - (note.t - now) * velocity);
+      // Pasada la zona de golpe, frena, cae y se encoge: nunca atraviesa la cámara.
+      const past = Math.max(0, now - note.t);
+      const z = past ? HIT_Z + 0.7 * (1 - Math.exp(-past * velocity / 0.7)) : HIT_Z - (note.t - now) * velocity;
+      o.position.set(note.x, note.y - past * past * 6, z);
       // La flecha indica hacia dónde va el puño: arriba en uppercut, hacia dentro en gancho.
       o.rotation.set(0, 0, note.shape === 'gancho' ? (note.hand === 'L' ? -1 : 1) * (Math.PI / 2) : 0);
-      o.scale.setScalar(appear * Math.min(1, Math.max(0, 1 + (note.t - now) * 3)));
+      o.scale.setScalar(appear * Math.max(0, 1 - past * 3));
       o.updateMatrix();
       balls.current[k]!.setMatrixAt(n[k], o.matrix);
       marks.current[k]!.setMatrixAt(n[k], o.matrix);
@@ -164,16 +179,17 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
 
   return (
     <>
-      <color attach="background" args={['#0a0c26']} />
-      <fog attach="fog" args={['#0a0c26', 12, 42]} />
-      <hemisphereLight args={['#cfd9ff', '#3a2a66', 2]} />
+      <Sky />
+      <fog attach="fog" args={[HAZE, 40, 260]} />
+      <hemisphereLight args={['#ffffff', '#cfe3f5', 1.9]} />
       <directionalLight position={[1, 3, 4]} intensity={1.6} />
+      <Park position={BELOW} />
       <Tunnel song={song} lights={lights} />
       {[0, 1, 2, 3, 4, 5].map((k) => (
         <group key={k}>
           <instancedMesh ref={(m) => { balls.current[k] = m; }} args={[undefined, undefined, POOL]} frustumCulled={false}>
-            {k % 3 === 0 ? <icosahedronGeometry args={[0.2, 2]} /> : <cylinderGeometry args={[0.24, 0.24, 0.12, 24]} onUpdate={(g) => { if (!g.userData.t) { g.rotateX(Math.PI / 2); g.userData.t = 1; } }} />}
-            <meshLambertMaterial color={k < 3 ? LEFT : RIGHT} emissive={k < 3 ? LEFT : RIGHT} emissiveIntensity={0.35} />
+            {k % 3 === 0 ? <icosahedronGeometry args={[0.2, 4]} /> : <cylinderGeometry args={[0.24, 0.24, 0.12, 24]} onUpdate={(g) => { if (!g.userData.t) { g.rotateX(Math.PI / 2); g.userData.t = 1; } }} />}
+            <meshLambertMaterial color={k < 3 ? LEFT : RIGHT} emissive={k < 3 ? LEFT : RIGHT} emissiveIntensity={0.15} />
           </instancedMesh>
           <instancedMesh ref={(m) => { marks.current[k] = m; }} args={[undefined, undefined, POOL]} frustumCulled={false} visible={k % 3 !== 0}>
             <primitive object={mark} attach="geometry" />
@@ -186,7 +202,7 @@ export function RhythmScene({ run, song, speed, session, onOver }: {
           <group key={ob.t} visible={false}>
             <mesh position={ob.kind === 'agachar' ? [0, 2.05, 0] : [ob.kind === 'izquierda' ? 0.95 : -0.95, 1.4, 0]}>
               <boxGeometry args={ob.kind === 'agachar' ? [4.2, 1.1, ob.dur * velocity] : [2, 3, ob.dur * velocity]} />
-              <meshBasicMaterial color="#ffd23f" transparent opacity={0.3} depthWrite={false} />
+              <meshBasicMaterial color="#ff9a2a" transparent opacity={0.45} depthWrite={false} />
             </mesh>
             <mesh position={ob.kind === 'agachar' ? [0, 1.5, (ob.dur * velocity) / 2] : [ob.kind === 'izquierda' ? -0.05 : 0.05, 1.4, (ob.dur * velocity) / 2]}>
               <boxGeometry args={ob.kind === 'agachar' ? [4.2, 0.07, 0.07] : [0.07, 3, 0.07]} />

@@ -1,8 +1,8 @@
 :root {
-  --ink: #14182b; --ink-2: #1f2540; --line: #39416a; --canvas: #f4ebdd; --dim: #b9b7c6;
-  --red: #e5383b; --blue: #1f5fd6; --gold: #ffc531; --mint: #3ecf9b;
+  --ink: #23486c; --ink-2: #ffffff; --line: #b5d3e6; --canvas: #eaf7ff; --dim: #55748f;
+  --red: #e5383b; --blue: #1f5fd6; --gold: #ffc531; --amber: #b45f00; --focus: #ff9d1e; --mint: #1fae7c;
   font-family: 'Archivo Variable', system-ui, sans-serif;
-  color: var(--canvas); background: var(--ink);
+  color: var(--ink); background: var(--canvas);
 }
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }

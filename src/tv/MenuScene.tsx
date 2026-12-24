@@ -8,9 +8,8 @@ import { useStore } from '../engine/store';
 import { save } from '../fitness/db';
 import { driveCoach, COACH } from '../modes/gym/GymScene';
 import type { ExerciseId } from '../modes/gym/routine';
-import { Ring } from '../modes/boxing/BoxingScene';
+import { Outdoors, Ring } from '../modes/boxing/BoxingScene';
 import { BodyAnimator } from '../pose/simulator';
-import { Sun } from '../engine/scene';
 import { useScene } from './stage';
 
 /** El ring del menú, con tu personaje copiándote en directo. */
@@ -27,10 +26,7 @@ function MenuScene({ look, side, demo }: { look?: Look; side: number; demo?: Exe
   });
   return (
     <>
-      <color attach="background" args={['#1b2140']} />
-      <fog attach="fog" args={['#1b2140', 6, 13]} />
-      <hemisphereLight args={['#fff3dd', '#4a4f86', 1.8]} />
-      <Sun position={[3, 6, 5]} intensity={2.2} area={3} />
+      <Outdoors />
       <Ring />
       {/* De frente y en espejo, como quien se mira al espejo. */}
       <group scale={[-1, 1, 1]}><Avatar look={look ?? mine} position={[demo ? 0.55 : 0, 0, 0.4]} shadow /></group>

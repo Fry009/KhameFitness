@@ -16,6 +16,7 @@ let popId = 0;
 /** Aviso breve y grande en el centro de la acción. */
 export function pop(text: string, tone: Tone = 'info', ms = 850) {
   const id = ++popId;
-  pops.set({ list: [...pops.get().list.slice(-2), { id, text, tone }] });
+  // Todos salen en el mismo sitio: el nuevo sustituye al anterior para que no se pisen.
+  pops.set({ list: [{ id, text, tone }] });
   window.setTimeout(() => pops.set({ list: pops.get().list.filter((p) => p.id !== id) }), ms);
 }

@@ -6,3 +6,4 @@ android/build
 .cert
 *.log
 .DS_Store
+*.blend1

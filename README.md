@@ -70,7 +70,25 @@ cámara → MediaPipe → calibración → reconocedor →  red  → InputBus �
 | `server` | Servidor de desarrollo (Node) |
 | `android` | Apps nativas (Java, sin librerías): servidor local, descubrimiento, WiFi y Bluetooth |
 
-Todos los personajes, también rivales y entrenador, se mueven con poses de 33 puntos (`src/pose/synth.ts`), igual que el jugador. Ese mismo cuerpo simulado sirve para probar el reconocedor. `npm run models` regenera el GLB.
+Todos los personajes, también rivales y entrenador, se mueven con poses de 33 puntos (`src/pose/synth.ts`), igual que el jugador. Ese mismo cuerpo simulado sirve para probar el reconocedor.
+
+## Arte 3D
+
+Todo se modela en Blender con los scripts de `art/`, así que se puede regenerar y retocar por código. La copia editable está en `art/khamebox.blend`.
+
+| Script | Modelo | Contenido |
+|---|---|---|
+| `art/fighter.py` | `public/models/fighter.glb` | Personaje por piezas: cada nodo se llama como su articulación y cada material como lo que colorea |
+| `art/park.py` | `public/models/park.glb` | Bahía Khame: parque, playa, faro, globos, barcos, plaza y grada |
+| `art/props.py` | `public/models/props.glb` | Decorado de los seis mundos de la aventura |
+
+En la consola de Python de Blender, con la ruta del proyecto en `R`:
+
+```python
+exec(open(R + '/art/run.py', encoding='utf8').read(), {'ROOT': R, 'PARTS': ['fighter', 'park', 'props']})
+```
+
+Trabaja en su propia escena (`KhameFitness`) y no toca las demás. Al cambiar un modelo, sube la versión de `CACHE` en `public/sw.js`.
 
 ## Privacidad y salud
 

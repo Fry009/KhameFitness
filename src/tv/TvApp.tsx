@@ -37,7 +37,7 @@ function Stage() {
   const { node } = useStore(stage, (s) => s);
   const shadows = useShadows();
   return (
-    <Canvas className="stage" shadows={shadows ? 'percentage' : false} camera={{ fov: 50, near: 0.05, far: 120, position: [0, 1.5, 4] }}
+    <Canvas className="stage" flat shadows={shadows ? 'percentage' : false} camera={{ fov: 50, near: 0.08, far: 340, position: [0, 1.5, 4] }}
       gl={{ antialias: true, powerPreference: 'high-performance', stencil: false }}>
       <AdaptiveQuality />
       <Suspense fallback={null}>{node}</Suspense>

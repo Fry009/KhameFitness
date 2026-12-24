@@ -8,6 +8,7 @@ import { CLOTHES, HAIR_COLORS, SKINS, type Look } from '../../characters/looks';
 import { input } from '../../engine/input';
 import { Debris, Pendulum, Spring } from '../../engine/physics';
 import { DebrisMesh, Instances, Sun, useLabel, type Placement } from '../../engine/scene';
+import { HAZE, Park, Sky } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { BodyAnimator } from '../../pose/simulator';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
@@ -49,6 +50,8 @@ export function driveCoach(a: BodyAnimator, ex: ExerciseId | 'descanso', t: numb
   }
 }
 
+const OUTSIDE: [number, number, number] = [0, 0.7, 4];
+
 function Room() {
   const poster = useLabel((c, w, h) => {
     c.fillStyle = '#e5383b';
@@ -59,42 +62,40 @@ function Room() {
     c.fillText('TU CUERPO', w / 2, 112);
     c.fillText('ES EL MANDO', w / 2, 212);
   }, 768, 256);
-  const { mats, rack, windows, beams } = useMemo(() => {
-    const mats: Placement[] = [];
-    for (let x = -4; x <= 4; x++) for (let z = -3; z <= 3; z++) mats.push({ p: [x, 0, z], s: [0.985, 0.04, 0.985], c: (x + z) % 2 ? '#2f7f7a' : '#38918b' });
+  const { planks, tiles, rack, columns, beams } = useMemo(() => {
+    const planks: Placement[] = [];
+    for (let i = 0; i < 25; i++) planks.push({ p: [-4.62 + i * 0.385, -0.02, -0.4], s: [0.375, 0.04, 7.4], c: ['#e9bd84', '#e2b377', '#efc791'][(i * 7) % 3] });
+    const tiles: Placement[] = [];
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) tiles.push({ p: [x * 1.1, 0.012, z * 1.1 - 0.2], s: [1.08, 0.03, 1.08], c: (x + z) % 2 ? '#3f9bf0' : '#5cb0f7' });
     const rack: Placement[] = [];
-    ['#e5383b', '#ffc531', '#1f5fd6', '#24262d'].forEach((c, i) =>
+    ['#e5383b', '#ffc531', '#3f9bf0', '#3ecf9b'].forEach((c, i) =>
       [-1, 1].forEach((k) => rack.push({ p: [-3.6 + i * 0.5 + k * 0.13, 0.62, -3.55], s: 0.13 - i * 0.008, c })));
-    const windows: Placement[] = [-3.1, 3.1].map((x) => ({ p: [x, 2.7, -3.93], s: [1.9, 1.25, 0.05] }));
-    const beams: Placement[] = [-2.4, 0, 2.4].map((z) => ({ p: [0, 3.75, z - 1], s: [9.5, 0.14, 0.14] }));
-    return { mats, rack, windows, beams };
+    const columns: Placement[] = [-4.6, -1.55, 1.55, 4.6].map((x) => ({ p: [x, 1.9, -4] }));
+    for (const z of [-0.6, 2.8]) for (const x of [-4.6, 4.6]) columns.push({ p: [x, 1.9, z] });
+    const beams: Placement[] = [-3, -0.6, 1.8].map((z) => ({ p: [0, 3.75, z], s: [9.5, 0.16, 0.16] }));
+    return { planks, tiles, rack, columns, beams };
   }, []);
   return (
     <>
-      <mesh position={[0, 2, -4]} receiveShadow>
-        <boxGeometry args={[9.4, 4.4, 0.1]} />
-        <meshLambertMaterial color="#e9d9bd" />
-      </mesh>
-      <mesh position={[0, 0.45, -3.94]}>
-        <boxGeometry args={[9.4, 0.9, 0.04]} />
-        <meshLambertMaterial color="#b9573e" />
-      </mesh>
+      <Park position={OUTSIDE} />
+      <Instances items={planks}><boxGeometry /><meshLambertMaterial /></Instances>
+      <Instances items={tiles}><boxGeometry /><meshLambertMaterial /></Instances>
+      {/* Pabellón abierto: murete, columnas blancas y dintel con el cartel. */}
+      <mesh position={[0, 0.35, -4]}><boxGeometry args={[9.4, 0.7, 0.16]} /><meshLambertMaterial color="#ffffff" /></mesh>
+      <mesh position={[0, 0.73, -3.97]}><boxGeometry args={[9.5, 0.08, 0.3]} /><meshLambertMaterial color="#ff9a4a" /></mesh>
       {[-4.65, 4.65].map((x) => (
-        <mesh key={x} position={[x, 2, -0.5]}>
-          <boxGeometry args={[0.1, 4.4, 7.2]} />
-          <meshLambertMaterial color="#d9c6a4" />
-        </mesh>
+        <group key={x} position={[x, 0, -0.5]}>
+          <mesh position-y={0.35}><boxGeometry args={[0.16, 0.7, 7.2]} /><meshLambertMaterial color="#ffffff" /></mesh>
+          <mesh position-y={0.73}><boxGeometry args={[0.3, 0.08, 7.2]} /><meshLambertMaterial color="#ff9a4a" /></mesh>
+        </group>
       ))}
-      <mesh position={[-0.75, 2.75, -3.92]}>
-        <planeGeometry args={[3, 1]} />
-        <meshLambertMaterial map={poster} />
-      </mesh>
-      <Instances items={windows}><boxGeometry /><meshBasicMaterial color="#bfe6f5" /></Instances>
-      <Instances items={beams}><boxGeometry /><meshLambertMaterial color="#5b4636" /></Instances>
-      <Instances items={mats}><boxGeometry /><meshLambertMaterial /></Instances>
-      <Instances items={rack}><icosahedronGeometry args={[1, 1]} /><meshLambertMaterial /></Instances>
-      <mesh position={[-2.85, 0.45, -3.55]}><boxGeometry args={[2.3, 0.07, 0.4]} /><meshLambertMaterial color="#5b4636" /></mesh>
-      <mesh position={[3.1, 0.4, -3.4]}><boxGeometry args={[1.6, 0.12, 0.5]} /><meshLambertMaterial color="#5b4636" /></mesh>
+      <mesh position={[0, 3.62, -4]}><boxGeometry args={[9.6, 0.5, 0.3]} /><meshLambertMaterial color="#ffffff" /></mesh>
+      <mesh position={[-0.2, 3.05, -3.8]}><planeGeometry args={[2.7, 0.9]} /><meshLambertMaterial map={poster} /></mesh>
+      <Instances items={columns}><cylinderGeometry args={[0.13, 0.15, 3.8, 18]} /><meshLambertMaterial color="#ffffff" /></Instances>
+      <Instances items={beams}><boxGeometry /><meshLambertMaterial color="#d99a5b" /></Instances>
+      <Instances items={rack}><icosahedronGeometry args={[1, 3]} /><meshLambertMaterial /></Instances>
+      <mesh position={[-2.85, 0.45, -3.55]}><boxGeometry args={[2.3, 0.07, 0.4]} /><meshLambertMaterial color="#d99a5b" /></mesh>
+      <mesh position={[3.1, 0.4, -3.4]}><boxGeometry args={[1.6, 0.12, 0.5]} /><meshLambertMaterial color="#d99a5b" /></mesh>
     </>
   );
 }
@@ -183,9 +184,10 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
 
   return (
     <>
-      <color attach="background" args={['#cfe3e6']} />
-      <hemisphereLight args={['#fff7e8', '#6d8a80', 1.9]} />
-      <Sun position={[3, 6, 4]} intensity={1.9} area={4} />
+      <Sky />
+      <fog attach="fog" args={[HAZE, 45, 260]} />
+      <hemisphereLight args={['#fffaf0', '#d8c4a4', 1.8]} />
+      <Sun position={[3, 6, 4]} intensity={1.65} area={4} />
       <Room />
       <Avatar look={profile.look} rotation={Math.PI} position={[0, 0.02, 0.35]} shadow
         onFrame={(rig) => { rig.group.position.x = -input.body.x * 0.4; }} />

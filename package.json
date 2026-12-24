@@ -13,7 +13,6 @@
     "play": "npm run build && npm start",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "models": "node scripts/build-models.mjs",
     "apk": "bash scripts/build-apk.sh"
   },
   "dependencies": {

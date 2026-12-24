@@ -154,7 +154,7 @@ export function AdventureMenu() {
             const st = p.stars[w.id] ?? 0;
             return (
               <button key={w.id} type="button" data-nav={open && !st ? 'first' : ''} disabled={!open} className="world"
-                style={{ background: `linear-gradient(${w.colors.sky} 45%, ${w.colors.ground} 45%)` }} onClick={() => launch({ mode: 'adventure', world: w.id })}>
+                style={{ background: `${w.colors.mid} url(/worlds/${w.id}.webp) top / 100% auto no-repeat` }} onClick={() => launch({ mode: 'adventure', world: w.id })}>
                 <span className="world-txt"><strong>{w.name}</strong><span>{open ? w.tagline : `Supera ${WORLDS[i - 1].name}`}</span>
                   {st > 0 && <b aria-label={`${st} estrellas de 3`}>{'★'.repeat(st)}{'☆'.repeat(3 - st)}</b>}</span>
               </button>

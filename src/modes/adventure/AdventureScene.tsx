@@ -1,11 +1,13 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useLoader } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { audio, say } from '../../audio/audio';
 import { BACKGROUND, seeded } from '../../audio/songs';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
 import { DebrisMesh, FirstPersonGloves, Instances, Shake, type Placement } from '../../engine/scene';
+import { Park, Sky, toy } from '../../engine/park';
 import { save } from '../../fitness/db';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
@@ -13,75 +15,40 @@ import type { AdventureRun } from './run';
 import type { Entity, World } from './worlds';
 
 const LANE_X = 1.15;
-const AHEAD = 46;
+const AHEAD = 60;
 
+/** Decorado de cada mundo, modelado en Blender (art/props.py): `a` a los lados, `c` el detalle junto al camino. */
 function Scenery({ world }: { world: World }) {
-  const { a, b, c } = useMemo(() => {
+  const { scene } = useLoader(GLTFLoader, '/models/props.glb');
+  const { a, c } = useMemo(() => {
     const r = seeded(world.seed * 7);
     const a: Placement[] = [];
-    const b: Placement[] = [];
     const c: Placement[] = [];
     for (let d = -6; d < world.length + 45; d += 4.2) {
       for (const side of [-1, 1]) {
-        const x = side * (4 + r() * 4.5);
-        const z = -d - r() * 3;
-        const h = 0.75 + r() * 0.7;
-        a.push({ p: [x, 0, z], s: h, r: r() * 6 });
-        b.push({ p: [x, 0, z], s: h, r: r() * 6 });
-        if (r() < 0.55) c.push({ p: [side * (2.7 + r() * 2.4), 0, z - 2], s: 0.5 + r() * 0.7, r: r() * 6 });
+        a.push({ p: [side * (4.3 + r() * 4.5), 0, -d - r() * 3], s: 0.75 + r() * 0.7, r: r() * 6 });
+        if (r() < 0.6) c.push({ p: [side * (2.75 + r() * 1.1), 0, -d - r() * 3 - 2], s: 0.6 + r() * 0.6, r: r() * 6 });
       }
     }
-    return { a, b, c };
+    return { a, c };
   }, [world]);
-  const { prop, prop2 } = world.colors;
-  const shift = (y: number) => (g: THREE.BufferGeometry) => {
-    if (!g.userData.y) g.translate(0, (g.userData.y = y), 0);
-  };
-  const glow = <meshLambertMaterial color={prop2} emissive={prop2} emissiveIntensity={0.45} />;
-  switch (world.scenery) {
-    case 'bosque': return (
-      <>
-        <Instances items={a}><coneGeometry args={[1.25, 3, 8]} onUpdate={shift(2.9)} /><meshLambertMaterial color={prop} flatShading /></Instances>
-        <Instances items={b}><cylinderGeometry args={[0.2, 0.28, 1.6, 7]} onUpdate={shift(0.8)} /><meshLambertMaterial color={prop2} /></Instances>
-        <Instances items={c}><sphereGeometry args={[0.42, 12, 6, 0, 6.3, 0, 1.6]} onUpdate={shift(0.35)} /><meshLambertMaterial color="#e2574c" /></Instances>
-      </>
-    );
-    case 'templo': return (
-      <>
-        <Instances items={a}><cylinderGeometry args={[0.42, 0.5, 4.2, 10]} onUpdate={shift(2.1)} /><meshLambertMaterial color={prop} flatShading /></Instances>
-        <Instances items={b}><boxGeometry args={[1.35, 0.4, 1.35]} onUpdate={shift(4.3)} /><meshLambertMaterial color={prop2} /></Instances>
-        <Instances items={c}><boxGeometry args={[0.8, 0.7, 0.8]} onUpdate={shift(0.35)} /><meshLambertMaterial color={prop} /></Instances>
-      </>
-    );
-    case 'cueva': return (
-      <>
-        <Instances items={a}><coneGeometry args={[0.55, 2.6, 5]} onUpdate={shift(1.3)} /><meshLambertMaterial color={prop} emissive={prop} emissiveIntensity={0.3} flatShading /></Instances>
-        <Instances items={b}><coneGeometry args={[1, 3.4, 6]} onUpdate={(g) => { if (!g.userData.y) { g.rotateX(Math.PI); g.translate(0, (g.userData.y = 6.4), 0); } }} /><meshLambertMaterial color="#39406e" flatShading /></Instances>
-        <Instances items={c}><octahedronGeometry args={[0.45]} onUpdate={shift(0.4)} />{glow}</Instances>
-      </>
-    );
-    case 'volcan': return (
-      <>
-        <Instances items={a}><dodecahedronGeometry args={[1.4]} onUpdate={shift(0.7)} /><meshLambertMaterial color={prop} flatShading /></Instances>
-        <Instances items={b}><coneGeometry args={[0.6, 3.6, 5]} onUpdate={shift(1.6)} /><meshLambertMaterial color="#4b323a" flatShading /></Instances>
-        <Instances items={c}><cylinderGeometry args={[0.9, 0.9, 0.06, 10]} onUpdate={shift(0.03)} />{glow}</Instances>
-      </>
-    );
-    case 'ciudad': return (
-      <>
-        <Instances items={a}><boxGeometry args={[2.3, 5, 2.3]} onUpdate={shift(1.6)} /><meshLambertMaterial color={prop} /></Instances>
-        <Instances items={b}><boxGeometry args={[1.7, 0.45, 2.36]} onUpdate={shift(2.6)} />{glow}</Instances>
-        <Instances items={c}><cylinderGeometry args={[0.3, 0.3, 0.8, 8]} onUpdate={shift(0.4)} /><meshLambertMaterial color="#c4634b" /></Instances>
-      </>
-    );
-    default: return (
-      <>
-        <Instances items={a}><boxGeometry args={[0.9, 4.6, 0.9]} onUpdate={shift(2.3)} /><meshLambertMaterial color={prop} /></Instances>
-        <Instances items={b}><torusGeometry args={[0.85, 0.06, 6, 20]} onUpdate={(g) => { if (!g.userData.y) { g.rotateX(Math.PI / 2); g.translate(0, (g.userData.y = 3.2), 0); } }} />{glow}</Instances>
-        <Instances items={c}><octahedronGeometry args={[0.28]} onUpdate={shift(1)} />{glow}</Instances>
-      </>
-    );
-  }
+  const parts = useMemo(() => (['a', 'c'] as const).flatMap((list) => {
+    const out: { list: 'a' | 'c'; mesh: THREE.Mesh }[] = [];
+    toy(scene.getObjectByName(`${world.scenery}_${list}`)!).root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) out.push({ list, mesh: o as THREE.Mesh });
+    });
+    return out;
+  }), [scene, world]);
+  return (
+    <>
+      {parts.map(({ list, mesh }) => (
+        <Instances key={mesh.uuid} items={list === 'a' ? a : c}>
+          <primitive object={mesh.geometry} attach="geometry" dispose={null} />
+          <primitive object={mesh.material} attach="material" />
+        </Instances>
+      ))}
+    </>
+  );
 }
 
 function Creature({ color, scale = 1 }: { color: string; scale?: number }) {
@@ -317,11 +284,12 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
   const len = world.length + 90;
   return (
     <>
-      <color attach="background" args={[c.sky]} />
-      <fog attach="fog" args={[c.fog, 12, 44]} />
-      <hemisphereLight args={[c.light, c.ground, 2.1]} />
+      <Sky top={c.sky} mid={c.mid} low={c.fog} />
+      <fog attach="fog" args={[c.fog, 20, 62]} />
+      <hemisphereLight args={['#ffffff', c.ground, 1.75]} />
       <directionalLight position={[4, 8, 5]} intensity={1.7} color={c.light} />
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, -len / 2 + 25]}><planeGeometry args={[60, len]} /><meshLambertMaterial color={c.ground} /></mesh>
+      {world.scenery !== 'cueva' && <Clouds />}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.03, -len / 2 + 25]}><planeGeometry args={[150, len]} /><meshLambertMaterial color={c.ground} /></mesh>
       <mesh rotation-x={-Math.PI / 2} position={[0, 0, -len / 2 + 25]}><planeGeometry args={[4.2, len]} /><meshLambertMaterial color={c.path} /></mesh>
       <PathMarks world={world} />
       <Scenery world={world} />
@@ -332,6 +300,14 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
       <FirstPersonGloves />
     </>
   );
+}
+
+const CLOUDS = ['clouds'];
+/** Las nubes de la bahía, siempre a la misma distancia del corredor. */
+function Clouds() {
+  const ref = useRef<THREE.Group>(null);
+  useFrame(({ camera }) => { ref.current!.position.z = camera.position.z; });
+  return <group ref={ref}><Park only={CLOUDS} position={[0, -6, 0]} /></group>;
 }
 
 /** Losas del camino: dan sensación de velocidad al correr. */

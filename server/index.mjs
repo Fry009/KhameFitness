@@ -27,6 +27,7 @@ const MIME = {
   '.glb': 'model/gltf-binary',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.woff2': 'font/woff2',
   '.task': 'application/octet-stream',
 };
