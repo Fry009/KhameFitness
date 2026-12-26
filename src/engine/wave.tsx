@@ -25,6 +25,9 @@ export function WaveMesh({ fx }: { fx: WaveFx }) {
   const beam = useRef<THREE.Group>(null);
   const spin = useRef<THREE.Group>(null);
   const light = useRef<THREE.PointLight>(null);
+  const head = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const tip = useMemo(() => new THREE.Vector3(), []);
   const shown = useRef(0);
   const mats = useMemo(() => {
     const make = (color: string, opacity: number, gain: number) => new THREE.MeshBasicMaterial({
@@ -42,7 +45,7 @@ export function WaveMesh({ fx }: { fx: WaveFx }) {
           #include <colorspace_fragment>
         }`,
     });
-    return { core: make(COLORS.core, 0.9, 1.3), glow: make(COLORS.edge, 0.32, 1.1), beam: make('#9fe6ff', 0.7, 1.1), halo: make('#1f8fff', 0.5, 1.1), swirl };
+    return { ring: make('#bff3ff', 0.9, 1.3), core: make(COLORS.core, 0.9, 1.3), glow: make(COLORS.edge, 0.32, 1.1), beam: make('#9fe6ff', 0.7, 1.1), halo: make('#1f8fff', 0.5, 1.1), swirl };
   }, []);
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
   useFrame(({ camera, clock }, raw) => {
@@ -67,12 +70,24 @@ export function WaveMesh({ fx }: { fx: WaveFx }) {
     b.visible = flying;
     light.current!.position.copy(fx.from);
     light.current!.intensity = flying ? 9 * (1 - fx.t) : shown.current * 2;
+    const h = head.current!;
+    const r = ring.current!;
+    h.visible = flying && fx.t < 0.34;
+    r.visible = flying && fx.t >= 0.3;
     if (!flying) return;
-    // Sale en una décima, aguanta y se afina hasta apagarse.
-    const reach = Math.min(1, fx.t / 0.13);
+    // Sale disparada: la cabeza de energía va por delante y el rayo la sigue; al llegar, un anillo de choque.
+    const reach = 1 - (1 - Math.min(1, fx.t / 0.3)) ** 2;
+    const far = Math.max(0.1, fx.length + fx.from.z);
+    tip.copy(fx.from).z -= far * reach;
+    h.position.copy(tip);
+    h.scale.setScalar(0.34 * (1 + Math.sin(time * 40) * 0.12));
+    const boom = Math.max(0, (fx.t - 0.3) / 0.45);
+    r.position.copy(fx.from).z -= far;
+    r.scale.setScalar(0.4 + boom * 3.4);
+    mats.ring.opacity = 0.9 * Math.max(0, 1 - boom);
     const thick = Math.min(1, fx.t / 0.1) * Math.min(1, (1 - fx.t) / 0.4) * (1 + Math.sin(time * 60) * 0.06);
     b.position.copy(fx.from);
-    b.scale.set(thick, thick, Math.max(0.1, (fx.length + fx.from.z) * reach));
+    b.scale.set(thick, thick, Math.max(0.1, far * reach));
     spin.current!.rotation.z = time * 9;
     mats.swirl.uniforms.t.value = time;
     mats.swirl.uniforms.a.value = Math.min(1, (1 - fx.t) * 2.5);
@@ -85,6 +100,11 @@ export function WaveMesh({ fx }: { fx: WaveFx }) {
         <mesh material={mats.glow} renderOrder={5}><sphereGeometry args={[1, 20, 14]} /></mesh>
         <mesh material={mats.glow} renderOrder={5}><sphereGeometry args={[1.5, 20, 14]} /></mesh>
       </group>
+      <group ref={head} visible={false}>
+        <mesh material={mats.core} renderOrder={8}><sphereGeometry args={[0.6, 18, 12]} /></mesh>
+        <mesh material={mats.glow} renderOrder={7}><sphereGeometry args={[1.1, 18, 12]} /></mesh>
+      </group>
+      <mesh ref={ring} visible={false} material={mats.ring} renderOrder={8}><ringGeometry args={[0.8, 1, 40]} /></mesh>
       {/* Mide 1 de largo hacia −z y se estira hasta el objetivo. */}
       <group ref={beam} visible={false}>
         <mesh material={mats.beam} rotation-x={-Math.PI / 2} position-z={-0.5} renderOrder={6}><cylinderGeometry args={[0.26, 0.05, 1, 20, 1, true]} /></mesh>

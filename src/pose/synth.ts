@@ -57,13 +57,20 @@ const KEYS: Record<PunchType, V3[]> = {
   uppercut: [[0.04, -0.24, 0.2], [0.12, 0.2, 0.32]],
 };
 
-const WAVE: V3[] = [[0.16, -0.24, 0.12], [0.17, -0.04, 0.5]];
-/** Recoge, extiende, aguanta y vuelve. */
-function waveWrist(base: V3, p: number): V3 {
-  if (p < 0.3) return mix(base, WAVE[0], ease(p / 0.3));
-  if (p < 0.48) return mix(WAVE[0], WAVE[1], ease((p - 0.3) / 0.18));
-  if (p < 0.78) return WAVE[1];
-  return mix(WAVE[1], base, ease((p - 0.78) / 0.22));
+/**
+ * Onda Khame: las manos se juntan a un lado, a la altura de la cadera, cargan un momento y salen juntas al frente.
+ * La recogida es distinta para cada mano porque las dos van al mismo sitio, a la derecha del jugador.
+ */
+const WAVE_LOAD: Record<Hand, V3> = { L: [0.3, -0.47, 0.03], R: [0.02, -0.51, 0.05] };
+const WAVE_OUT: V3 = [0.17, -0.04, 0.5];
+/** Recoge, carga, extiende, aguanta y vuelve. */
+function waveWrist(base: V3, p: number, hand: Hand): V3 {
+  const load = WAVE_LOAD[hand];
+  if (p < 0.25) return mix(base, load, ease(p / 0.25));
+  if (p < 0.5) return load;
+  if (p < 0.62) return mix(load, WAVE_OUT, ease((p - 0.5) / 0.12));
+  if (p < 0.82) return WAVE_OUT;
+  return mix(WAVE_OUT, base, ease((p - 0.82) / 0.18));
 }
 
 function wrist(base: V3, punch: PunchAnim | null): V3 {
@@ -149,7 +156,7 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
     base = [base[0], base[1], base[2] + k * (s.swing + 0.035 * s.stance)];
     base = mix(base, [0.02, 0.5, 0.05], s.armsUp);
     base = mix(base, [-0.5, 0.02, 0.05], s.armsOut);
-    const w = s.wave === null ? wrist(base, hand === 'L' ? s.punchL : s.punchR) : waveWrist(base, s.wave);
+    const w = s.wave === null ? wrist(base, hand === 'L' ? s.punchL : s.punchR) : waveWrist(base, s.wave, hand);
     // El golpe va hacia el rival aunque el tronco gire.
     const punch = hand === 'L' ? s.punchL : s.punchR;
     const own: V3 = [-k * w[0], w[1], w[2]];

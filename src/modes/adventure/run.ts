@@ -18,6 +18,8 @@ export const gearOf = (eq: { gloves?: string; boots?: string; charm?: string }):
 });
 
 const MAX_SPEED = 6.2;
+/** Lo que se avanza sin correr, en fracción de la carrera. */
+const STROLL = 0.32;
 /** Distancia a la que un objeto queda al alcance de los puños. */
 export const REACH = 2.1;
 const LANE = 0.5;
@@ -65,6 +67,7 @@ export class AdventureRun {
   events: AdvEvent[] = [];
 
   private kneeAt = -9;
+  private hintAt = -99;
   private invulnerable = 0;
   private bossTimer = 2.2;
   private bossSpan = 2.2;
@@ -113,8 +116,11 @@ export class AdventureRun {
     const wave = m.k === 'wave';
     if (wave) {
       if (this.charge < WAVE_CHARGE) {
-        // En los menús o al estirarse también se juntan las manos: solo avisa si ya había empezado a cargar.
-        if (this.charge || this.lesson) this.events.push({ e: 'noCharge' });
+        // Siempre avisa de que falta cargarla (sin repetirse): si no, parece que el gesto no funciona.
+        if (this.charge || this.lesson || this.time - this.hintAt > 6) {
+          this.hintAt = this.time;
+          this.events.push({ e: 'noCharge' });
+        }
         return;
       }
       this.charge = 0;
@@ -196,8 +202,8 @@ export class AdventureRun {
     }
     if (this.phase === 'boss') return this.updateBoss(dt, body);
 
-    // Si la cámara no ve las piernas, el paso avanza solo a ritmo de marcha.
-    const want = (this.legs ? body.run : 0.5) * MAX_SPEED * this.gear.speed;
+    // Parado se avanza solo, a paso tranquilo; corriendo en el sitio, más rápido. Sin piernas a la vista, a ritmo de marcha.
+    const want = (this.legs ? Math.max(STROLL, body.run) : 0.5) * MAX_SPEED * this.gear.speed;
     this.speed += (want - this.speed) * (1 - Math.exp(-dt / 0.35));
     if (this.blocker) {
       this.speed = 0;

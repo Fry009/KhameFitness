@@ -276,10 +276,16 @@ describe('aventura', () => {
     }
     expect(run.countering).toBe(true);
   });
-  it('sin correr no se avanza, y sin defenderse se pierde', () => {
+  it('sin correr se avanza despacio, corriendo mucho más, y sin defenderse se pierde', () => {
+    const still = new AdventureRun(WORLDS[0], gearOf({}));
+    const fast = new AdventureRun(WORLDS[0], gearOf({}));
+    for (let t = 0; t < 2; t += DT) {
+      still.update(DT, neutralBody());
+      fast.update(DT, { ...neutralBody(), run: 1 });
+    }
+    expect(still.d).toBeGreaterThan(1);
+    expect(fast.d).toBeGreaterThan(still.d * 2.5);
     const run = new AdventureRun(WORLDS[0], gearOf({}));
-    for (let t = 0; t < 10; t += DT) run.update(DT, neutralBody());
-    expect(run.d).toBe(0);
     for (let t = 0; t < 300 && !run.over; t += DT) {
       run.update(DT, { ...neutralBody(), run: 1 });
       if (run.blocker) run.move(punch('L'));

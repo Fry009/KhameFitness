@@ -337,6 +337,19 @@ describe('con las lecturas de un móvil justo', () => {
     expect(right / thrown).toBeGreaterThan(least);
   });
 
+  it('la Onda Khame sale con el gesto completo aunque la cámara mida corto el fondo', () => {
+    let ok = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const p = player(seed, 17);
+      for (let i = 0; i < 20; i++) p.rec.update(p.frame());
+      p.anim.wave();
+      let waves = 0;
+      for (const end = p.now() + 2200; p.now() < end;) waves += p.rec.update(p.frame()).filter((m) => m.k === 'wave').length;
+      if (waves === 1) ok++;
+    }
+    expect(ok).toBeGreaterThanOrEqual(9);
+  });
+
   it('la guardia aguanta aunque los guantes se tapen, sin inventar golpes, y cae al bajar los brazos', () => {
     let held = 0, frames = 0, punches = 0;
     const p = player(3, 15);

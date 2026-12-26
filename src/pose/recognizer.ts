@@ -82,6 +82,8 @@ export class Recognizer {
   private jackReady = true;
   /** Última vez que las dos manos estaban juntas y recogidas: el principio de la onda. */
   private gatheredAt = -1e9;
+  /** Lo adelantadas que estaban las manos al cargar la onda. */
+  private gatherFront = 0;
   private waveUntil = 0;
   /** Última lectura con la guardia puesta. */
   private guardAt = -1e9;
@@ -262,7 +264,7 @@ export class Recognizer {
       const other = f.world[(LM.ankleL + 1 - o) * 4 + 3] > 0.4 ? raise(1 - o) : 0;
       const hanging = (ankle[1] - knee[1]) / this.cal.thigh;
       const behind = here.z / length > 0.12;
-      const need = (running ? 0.75 : 0.5) / Math.sqrt(this.config.sensitivity);
+      const need = (running ? 0.62 : 0.5) / Math.sqrt(this.config.sensitivity);
       const kicking = up > need && up - other > 0.35 && hanging < 0.6 && !behind && leg.peak > 2 / this.config.sensitivity;
       if (!kicking) continue;
       leg.since ||= f.t;
@@ -339,12 +341,22 @@ export class Recognizer {
       this.out.push({ k: 'jack' });
     } else if (Math.min(wl[1], wr[1]) > this.p(f, LM.nose)[1] + 0.06) this.jackReady = true; // vale con volver a la guardia
 
+    // Onda Khame: las manos juntas se cargan (en el pecho o a un lado de la cadera) y luego salen juntas al frente.
     const [el, er] = [this.elbowAngle(f, 'L'), this.elbowAngle(f, 'R')];
-    const together = this.handGap(f) < 0.27;
-    const middle = (w: V3) => w[1] > sy - 0.22 && w[1] < 0.02;
-    if (!together || !middle(wl) || !middle(wr)) return;
-    if (el < 118 && er < 118) this.gatheredAt = f.t;
-    else if (el > 135 && er > 135 && f.t - this.gatheredAt < 700 && f.t > this.waveUntil) {
+    if (this.handGap(f) > 0.27) return;
+    const [sl, sr] = [this.p(f, LM.shoulderL), this.p(f, LM.shoulderR)];
+    const front = (wl[2] + wr[2]) / 2 - (sl[2] + sr[2]) / 2;
+    const chest = (w: V3) => w[1] > sy - 0.25 && w[1] < sy + 0.32;
+    const hip = (w: V3) => w[1] >= sy + 0.2 && w[1] < 0.3;
+    if ((hip(wl) && hip(wr)) || (chest(wl) && chest(wr) && el < 118 && er < 118)) {
+      // Mientras se carga se guarda dónde están: lo que cuenta luego es cuánto avanzan, porque el fondo la cámara lo mide corto.
+      this.gatheredAt = f.t;
+      this.gatherFront = front;
+      return;
+    }
+    // Estirar los codos o adelantar las manos: de frente a la cámara lo segundo es lo único que se ve.
+    const out = (el > 135 && er > 135) || front - this.gatherFront < -0.16;
+    if (chest(wl) && chest(wr) && out && f.t - this.gatheredAt < 900 && f.t > this.waveUntil) {
       this.waveUntil = f.t + 900;
       this.gatheredAt = -1e9;
       this.out.push({ k: 'wave', power: clamp((Math.max(this.arms[0].peak, this.arms[1].peak) - 1) / 5, 0.4, 1) });

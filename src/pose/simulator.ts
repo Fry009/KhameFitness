@@ -4,7 +4,7 @@ import { restState, synthPose, type SynthState } from './synth';
 const PUNCH_SECONDS: Record<PunchType, number> = { jab: 0.34, cross: 0.4, hook: 0.46, uppercut: 0.46 };
 
 const JACK_SECONDS = 0.85;
-const WAVE_SECONDS = 1.3;
+const WAVE_SECONDS = 1.8;
 const KICK_SECONDS: Record<KickType, number> = { front: 0.7, round: 0.8 };
 
 /** Anima un cuerpo paramétrico en el tiempo a partir de órdenes de alto nivel. */

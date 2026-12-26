@@ -5,8 +5,8 @@ const scope = self as unknown as { onmessage: (e: MessageEvent) => void; postMes
 type Detect = (image: ImageBitmap, now: number, aspect: number) => Promise<PoseFrame | null>;
 
 const POINTS = 33;
-/** El modelo trabaja a 256: con esto le sobra y hay menos que copiar. */
-const SIDE = 384;
+/** El modelo trabaja a 256: más es copiar de balde (copiar la imagen desde la gráfica es lo que más tarda). */
+const SIDE = 256;
 /** La app de Android detecta por su cuenta en /pose, mucho más deprisa y sin gastar gráfica. */
 async function inApp(): Promise<Detect | null> {
   const ask = (body: BodyInit, w: number, h: number) => fetch('/pose', { method: 'POST', body, headers: { 'x-width': `${w}`, 'x-height': `${h}` } });

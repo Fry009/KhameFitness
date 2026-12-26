@@ -308,7 +308,7 @@ export function AdventureScene({ run, session, onOver }: { run: AdventureRun; se
           pop(e.n < WAVE_CHARGE ? `¡Energía ${e.n}!` : '¡Onda lista!', e.n < WAVE_CHARGE ? 'good' : 'great', 700);
           if (e.n === WAVE_CHARGE) say('¡Ahora, manos juntas al frente!', voice);
           break;
-        case 'noCharge': pop(`Faltan ${WAVE_CHARGE - run.charge} saltos`, 'info', 800); break;
+        case 'noCharge': pop(`Onda sin cargar: faltan ${WAVE_CHARGE - run.charge} saltos`, 'info', 1400); break;
         case 'wave':
           audio.fx('wave');
           wave.fire(e.at);
