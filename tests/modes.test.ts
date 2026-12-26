@@ -15,7 +15,8 @@ import { neutralBody, type BodyState, type PunchMove, type PunchType } from '../
 const punch = (hand: 'L' | 'R', type: PunchType = 'jab', power = 0.6): PunchMove => ({ k: 'punch', hand, type, power, speed: 5, reach: 1 });
 const DT = 1 / 60;
 
-function fight(foe: number, skill: { rate: number; defend: number }, seed: number, difficulty = 1, kicks = false) {
+type Skill = { rate: number; defend: number; /** Pega en los huecos y para a respirar. */ smart?: boolean };
+function fight(foe: number, skill: Skill, seed: number, difficulty = 1, kicks = false) {
   const rand = seeded(seed);
   const m = new Match(OPPONENTS[foe], { rounds: 3, roundSeconds: 60, restSeconds: 5, difficulty, rand, kicks });
   const body = neutralBody();
@@ -27,13 +28,15 @@ function fight(foe: number, skill: { rate: number; defend: number }, seed: numbe
     for (const e of m.drain()) if (e.e === 'telegraph') react = rand() < skill.defend;
     const threat = m.foe === 'telegraph' || m.foe === 'strike';
     body.guard = threat && react ? (/^(body|front)/.test(m.attack ?? '') ? 'low' : 'high') : 'none';
-    if (body.guard !== 'none' || rand() >= skill.rate * DT) continue;
+    const open = m.foe === 'recover' || m.foe === 'stunned';
+    const rate = !skill.smart ? skill.rate : open ? skill.rate * 3 : m.stamina < 45 ? 0 : skill.rate * 0.6;
+    if (body.guard !== 'none' || rand() >= rate * DT) continue;
     if (kicks && rand() < 0.2) m.kick({ k: 'kick', side: 'R', type: rand() < 0.5 ? 'front' : 'round', speed: 6, power: 0.6 }, body);
     else m.punch(punch(rand() < 0.5 ? 'L' : 'R', types[Math.floor(rand() * 4)]), body);
   }
   return m;
 }
-const winRate = (foe: number, skill: { rate: number; defend: number }, d = 1) => {
+const winRate = (foe: number, skill: Skill, d = 1) => {
   let w = 0;
   for (let s = 1; s <= 30; s++) if (fight(foe, skill, s * 991, d).winner === 'player') w++;
   return w / 30;
@@ -50,7 +53,11 @@ describe('boxeo', () => {
   it('dificultad creciente: el primero es asequible y el último exige defenderse', () => {
     expect(winRate(0, { rate: 1, defend: 0.3 })).toBeGreaterThan(0.8);
     expect(winRate(8, { rate: 1, defend: 0.2 })).toBeLessThan(0.35);
-    expect(winRate(8, { rate: 1.9, defend: 0.85 })).toBeGreaterThan(0.6);
+    expect(winRate(8, { rate: 1.9, defend: 0.85, smart: true })).toBeGreaterThan(0.75);
+  });
+  it('machacar sin parar se paga: sin fuerza no pegas ni aguantas', () => {
+    expect(winRate(8, { rate: 3.5, defend: 0.85 })).toBeLessThan(0.15);
+    expect(winRate(0, { rate: 3.5, defend: 0.85 })).toBeGreaterThan(0.9);
   });
   it('un combate da para hacer ejercicio', () => {
     for (const [f, least] of [[0, 25], [4, 45], [8, 60]]) {
@@ -69,11 +76,11 @@ describe('boxeo', () => {
     expect(defended('jabL', b({}))).toBeNull();
   });
   it('con patadas el combate sigue equilibrado', () => {
-    const wins = (foe: number, skill: { rate: number; defend: number }) =>
+    const wins = (foe: number, skill: Skill) =>
       Array.from({ length: 30 }, (_, i) => fight(foe, skill, (i + 1) * 991, 1, true)).filter((m) => m.winner === 'player').length / 30;
     expect(wins(0, { rate: 1, defend: 0.3 })).toBeGreaterThan(0.8);
     expect(wins(8, { rate: 1, defend: 0.2 })).toBeLessThan(0.35);
-    expect(wins(8, { rate: 1.9, defend: 0.85 })).toBeGreaterThan(0.6);
+    expect(wins(8, { rate: 1.9, defend: 0.85, smart: true })).toBeGreaterThan(0.6);
   });
   it('patadas: la alta se esquiva agachado y la frontal se para abajo', () => {
     const b = (p: Partial<BodyState>) => ({ ...neutralBody(), ...p });
@@ -372,5 +379,19 @@ describe('Onda Khame', () => {
     const kick = hit({ k: 'kick', side: 'R', type: 'round', speed: 9, power: 1 });
     for (let i = 0; i < 3; i++) r.move(jack);
     expect(hit(wave)).toBeGreaterThan(kick * 3);
+  });
+});
+
+describe('combinaciones del gimnasio', () => {
+  it('un roce flojo con la otra mano no reinicia la combinación', () => {
+    const s = new GymSession([{ kind: 'work', exercise: 'combos', seconds: 30, stage: 'principal' }], 'media', 'orthodox');
+    const punch = (hand: 'L' | 'R', power: number) =>
+      s.move({ k: 'punch', hand, type: hand === 'L' ? 'jab' : 'cross', speed: 3, reach: 1, up: 0, power }, neutralBody());
+    punch('L', 0.6);
+    expect(s.comboAt).toBe(1);
+    punch('L', 0.2); // el combo 1 pide ahora la derecha
+    expect(s.comboAt).toBe(1);
+    punch('L', 0.8);
+    expect(s.comboAt).toBe(0);
   });
 });

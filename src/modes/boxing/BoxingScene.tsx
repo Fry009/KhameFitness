@@ -352,6 +352,10 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           break;
         }
         case 'evaded': audio.fx('whoosh'); pop('¡Esquivado! Contraataca', 'great'); break;
+        case 'gassed':
+          pop('¡Sin fuerza! Esquiva y respira', 'bad', 1400);
+          say('Sin fuerza. Respira y elige el momento.', settings.voice);
+          break;
         case 'bell': audio.fx('bell'); excite.v = 0.8; break;
         case 'down':
           audio.fx('crowd');

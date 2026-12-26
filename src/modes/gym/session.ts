@@ -124,7 +124,8 @@ export class GymSession {
     if (ex !== 'combos') return this.rep(5 + Math.round(p.power * 10));
     const want = this.combo[this.comboAt];
     if (p.hand !== want.hand) {
-      this.comboAt = 0;
+      // Un roce flojo con la otra mano no tira la combinación: solo un golpe de verdad con la mano equivocada.
+      if (p.power >= 0.4) this.comboAt = 0;
       return;
     }
     this.rep(p.type === want.type ? 14 : 8);

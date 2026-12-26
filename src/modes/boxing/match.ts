@@ -12,7 +12,9 @@ export type FightEvent =
   /** El rival te ha cogido el truco, o cambia de plan. */
   | { e: 'plan'; plan: Plan } | { e: 'guarded'; attack: Attack; hand: Hand } | { e: 'evaded' }
   | { e: 'telegraph'; attack: Attack } | { e: 'bell' } | { e: 'down'; who: 'foe' | 'player' } | { e: 'count'; n: number }
-  | { e: 'up'; who: 'foe' | 'player' } | { e: 'over' };
+  | { e: 'up'; who: 'foe' | 'player' } | { e: 'over' }
+  /** El jugador se ha quedado sin fuerza de tanto pegar. */
+  | { e: 'gassed' };
 
 export interface MatchOptions {
   rounds: number;
@@ -34,6 +36,10 @@ const WIDTH: Record<Strike, number> = { jab: 0.55, cross: 0.55, hook: 0.85, uppe
 /** A partir de aquí el jugador pega agachado, por debajo de la guardia. */
 export const LOW = 0.42;
 const STRIKE_SECONDS = 0.24;
+/** Con menos fuerza que esto los golpes empiezan a perder daño. */
+const FRESH = 55;
+/** Ventana en la que los golpes cuentan como una misma ráfaga. */
+const FLURRY_SECONDS = 1.6;
 const GET_UP_WORK = 16;
 
 export const attackSide = (a: Attack): Hand => (a.endsWith('L') ? 'L' : 'R');
@@ -95,6 +101,10 @@ export class Match {
   private planAt: Partial<Record<Plan, number>> = {};
   private fought = 0;
   private feinted = false;
+  /** Instantes (en tiempo de combate) de los últimos golpes del jugador. */
+  private strikes: number[] = [];
+  private lastStrike = -99;
+  private gassed = false;
 
   constructor(readonly foeDef: Opponent, readonly opt: MatchOptions) {
     this.clock = opt.roundSeconds;
@@ -125,7 +135,7 @@ export class Match {
     const press = this.foeStamina > 40 && (this.stamina < 30 || this.health < 35) ? this.foeDef.style.press : 0;
     if (press > 0.35) this.plan('press');
     const hurry = (1 - press * 0.45) * (1 - this.raging * 0.3);
-    this.setFoe('idle', (this.foeDef.pause / this.opt.difficulty) * tired * hurry * (0.6 + this.rand() * 0.8));
+    this.setFoe('idle', ((this.foeDef.pause * 0.9) / this.opt.difficulty) * tired * hurry * (0.6 + this.rand() * 0.8));
   }
 
   /** Cada plan se anuncia como mucho una vez cada 15 segundos. */
@@ -161,7 +171,11 @@ export class Match {
   /** `world`: la postura del jugador, si la ve una cámara. */
   update(dt: number, body: BodyState, world?: Float32Array) {
     this.timer -= dt;
-    this.stamina = clamp(this.stamina + dt * (this.phase === 'fight' ? (body.guard === 'high' ? 6 : 10) : 18), 0, 100);
+    // Recién pegado casi no se recupera; parando a respirar, deprisa.
+    const still = this.fought - this.lastStrike;
+    const regen = this.phase !== 'fight' ? 18 : still < 0.4 ? 3 : still > 1.2 ? 16 : 13;
+    this.stamina = clamp(this.stamina + dt * regen, 0, 100);
+    if (this.gassed && this.stamina > 40) this.gassed = false;
     this.foeStamina = clamp(this.foeStamina + dt * 8, 0, 100);
     if (this.comboTimer > 0 && (this.comboTimer -= dt) <= 0) this.combo = 0;
 
@@ -268,6 +282,7 @@ export class Match {
     const how = defended(a, body, world);
     if (how === 'evade') {
       this.score += 60;
+      this.stamina = Math.min(100, this.stamina + 12); // esquivar da aire
       this.emit({ e: 'evaded' });
       this.sequence = [];
       this.setFoe('recover', 0.95); // premio: ventana para contraatacar
@@ -276,7 +291,8 @@ export class Match {
     const mult = { jab: 1, hook: 1.35, upper: 1.6, body: 1.15, front: 1.4, high: 1.7 }[attackKind(a)];
     let dmg = this.foeDef.power * 0.5 * mult * this.opt.difficulty * (this.foeStamina < 30 ? 0.7 : 1);
     if (how === 'guard') {
-      dmg *= 0.12;
+      // Sin fuerza la guardia cede: los brazos ya no aguantan el golpe.
+      dmg *= this.stamina < 15 ? 0.4 : 0.12;
       this.stamina = Math.max(0, this.stamina - 6);
       this.score += 25;
       // Con las dos manos arriba para la del lado por el que llega.
@@ -309,8 +325,18 @@ export class Match {
       return;
     }
     if (this.phase !== 'fight') return;
-    const tired = this.stamina < 15;
-    this.stamina = Math.max(0, this.stamina - COST[type] * (0.7 + power * 0.5));
+    this.strikes = this.strikes.filter((t) => this.fought - t < FLURRY_SECONDS);
+    this.strikes.push(this.fought);
+    this.lastStrike = this.fought;
+    // Cuántos golpes lleva seguidos sin parar: cada uno de más cuesta más.
+    const flurry = Math.max(0, this.strikes.length - 3);
+    const counter = this.foe === 'recover' || this.foe === 'stunned' || (this.foe === 'telegraph' && this.foeT < 0.75);
+    const force = 0.05 + 0.95 * clamp(this.stamina / FRESH);
+    this.stamina = Math.max(0, this.stamina - COST[type] * (0.7 + power * 0.5) * (1 + flurry * 0.3) * (counter ? 0.5 : 1));
+    if (this.stamina < 12 && !this.gassed) {
+      this.gassed = true;
+      this.emit({ e: 'gassed' });
+    }
     this.recent.push(type);
     if (this.recent.length > 4) this.recent.shift();
 
@@ -319,11 +345,13 @@ export class Match {
     if (this.foe === 'idle') {
       const r = this.rand();
       const k = same * this.opt.difficulty * (this.foeStamina < 25 ? 0.5 : 1) * (this.hurtFoe ? 1.3 - this.raging * 0.9 : 1);
+      // Contra una lluvia de golpes, o un rival sin fuerza, se cierra en guardia y espera su momento.
+      const shell = 1 + flurry * 0.35 + (this.stamina < 30 ? 0.4 : 0);
       if (r < this.foeDef.dodge * k) {
         this.dodgeSide = this.rand() < 0.5 ? -1 : 1;
         this.setFoe('dodge', 0.45);
         this.foeX = this.dodgeSide * 0.7;
-      } else if (r < (this.foeDef.dodge + this.foeDef.block) * k) this.setFoe('block', 0.6);
+      } else if (r < this.foeDef.dodge * k + (this.foeDef.block + 0.05) * k * shell) this.setFoe('block', 0.6);
     }
 
     const aim = clamp(body.x, -1, 1) * 0.5;
@@ -345,13 +373,12 @@ export class Match {
       else this.answer();
       return;
     }
-    const counter = this.foe === 'recover' || this.foe === 'stunned' || (this.foe === 'telegraph' && this.foeT < 0.75);
     this.combo++;
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     this.comboTimer = 2;
     let dmg = DAMAGE[type] * (0.45 + power * 0.85) * (1 + Math.min(this.combo, 10) * 0.03);
-    if (counter) dmg *= 1.5;
-    if (tired) dmg *= 0.5;
+    if (counter) dmg *= 1.7;
+    dmg *= force;
     if (low) this.foeStamina = Math.max(0, this.foeStamina - 9);
     this.score += Math.round(dmg * 25);
     this.emit({ e: 'hit', power, counter, damage: dmg, hand, type, body: low || type === 'front' });
@@ -364,7 +391,9 @@ export class Match {
 
   /** Contragolpe: si te ha parado o esquivado, puede salir pegando. */
   private answer() {
-    if ((this.foe !== 'block' && this.foe !== 'dodge') || this.foeStamina < 20 || this.rand() > this.foeDef.style.counter * 0.6) return;
+    // Si te ve sin fuerza, aprovecha más.
+    const chance = this.foeDef.style.counter * 0.75 + (this.stamina < 25 ? 0.25 : 0);
+    if ((this.foe !== 'block' && this.foe !== 'dodge') || this.foeStamina < 20 || this.rand() > chance) return;
     this.feinted = true;
     this.sequence = this.choose().slice(0, 1);
     this.startAttack(0.85);

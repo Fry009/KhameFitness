@@ -23,6 +23,8 @@ class Arm {
   strike: ArmSample[] | null = null;
   peak = 0;
   cooldownUntil = 0;
+  /** Cuándo salió su último golpe. */
+  lastAt = -1e9;
   armed = true;
   /** Hacia dónde fue el último golpe. */
   went: V3 = [0, 0, 0];
@@ -77,6 +79,17 @@ export class Recognizer {
   private kneeUp: Record<Hand, boolean> = { L: false, R: false };
   private lastStep: Hand | null = null;
   private stepTimes: number[] = [];
+  /** Lo que se separan las rodillas al alternar, con memoria corta. */
+  private legAmp = 0;
+  private legMid = 0;
+  /**
+   * El bote de la cadera al trotar: de frente las rodillas apenas se separan en la imagen, pero la
+   * cadera sube y baja con cada pisada.
+   */
+  private hipMid = -1;
+  private hipAmp = 0;
+  private hipDown = false;
+  private bounceTimes: number[] = [];
   private armsWereUp = false;
   /** Un salto cuenta una vez; hay que bajar las manos para el siguiente. */
   private jackReady = true;
@@ -87,6 +100,8 @@ export class Recognizer {
   private waveUntil = 0;
   /** Última lectura con la guardia puesta. */
   private guardAt = -1e9;
+  /** Tras correr los brazos siguen balanceándose un rato: hasta entonces se exige como corriendo. */
+  private runHold = -1e9;
   private hintAt: Partial<Record<FormHint, number>> = {};
 
   constructor(public cal: Calibration) {}
@@ -102,6 +117,9 @@ export class Recognizer {
     this.squat = null;
     this.dodgeDir = 0;
     this.stepTimes = [];
+    this.bounceTimes = [];
+    this.hipMid = -1;
+    this.hipAmp = this.legAmp = this.legMid = 0;
   }
 
   update(raw: PoseFrame): Move[] {
@@ -194,13 +212,41 @@ export class Recognizer {
 
   private updateLegs(f: PoseFrame) {
     const { cal, body } = this;
-    const seen = [LM.kneeL, LM.kneeR].every((i) => f.world[i * 4 + 3] > MIN_VIS);
+    // Las rodillas se leen en la imagen: al trotar en el sitio apenas suben y la profundidad del
+    // modelo las mueve más que el propio paso. Basta con que se vean a medias (los pies suelen
+    // quedar fuera del encuadre).
+    const y = (i: number) => f.image[i * 4 + 1] * cal.metersPerUnit;
+    if ([LM.hipL, LM.hipR].every((i) => f.image[i * 4 + 3] > 0.3)) {
+      // Cada pisada hunde la cadera unos centímetros. Se mide contra su altura media reciente, así
+      // que acercarse, alejarse o agacharse despacio no cuenta.
+      const hipY = (y(LM.hipL) + y(LM.hipR)) / 2;
+      if (this.hipMid < 0) this.hipMid = hipY;
+      this.hipMid = lerp(this.hipMid, hipY, 0.06);
+      const dev = hipY - this.hipMid;
+      this.hipAmp = Math.max(Math.abs(dev), this.hipAmp * 0.97);
+      const hb = Math.max(0.03, this.hipAmp * 0.4);
+      if (!this.hipDown && dev > hb) {
+        this.hipDown = true;
+        if (f.t - (this.bounceTimes[this.bounceTimes.length - 1] ?? -1e9) > 150) {
+          this.bounceTimes.push(f.t);
+          if (this.bounceTimes.length > 5) this.bounceTimes.shift();
+        }
+      } else if (this.hipDown && dev < -hb * 0.5) this.hipDown = false;
+    }
+    const seen = [LM.kneeL, LM.kneeR, LM.hipL, LM.hipR].every((i) => f.image[i * 4 + 3] > 0.3);
     if (seen) {
-      const lift = (hip: number, knee: number) => clamp(1 - (this.p(f, knee)[1] - this.p(f, hip)[1]) / cal.thigh, 0, 2);
+      const lift = (hip: number, knee: number) => clamp(1 - (y(knee) - y(hip)) / cal.thigh, 0, 2);
       const l = lift(LM.hipL, LM.kneeL);
       const r = lift(LM.hipR, LM.kneeR);
-      const lead: Hand | null = l - r > 0.12 ? 'L' : r - l > 0.12 ? 'R' : null;
-      if (lead && lead !== this.lastStep) {
+      // Sin el desnivel de fondo: una rodilla puede leerse siempre un poco más alta que la otra.
+      this.legMid = lerp(this.legMid, l - r, 0.03);
+      const d = l - r - this.legMid;
+      // Umbral que se adapta a lo que sube cada uno: trotar suave alterna ±0,1, una zancada ±0,5.
+      this.legAmp = Math.max(Math.abs(d), this.legAmp * 0.97);
+      const h = Math.max(0.05, this.legAmp * 0.35);
+      const lead: Hand | null = d > h ? 'L' : d < -h ? 'R' : null;
+      const quick = f.t - (this.stepTimes[this.stepTimes.length - 1] ?? -1e9) < 110;
+      if (lead && lead !== this.lastStep && !quick) {
         this.lastStep = lead;
         this.stepTimes.push(f.t);
         if (this.stepTimes.length > 5) this.stepTimes.shift();
@@ -213,16 +259,19 @@ export class Recognizer {
         } else if (own < 0.35) this.kneeUp[side] = false;
       }
     }
-    const times = this.stepTimes;
-    const last = times[times.length - 1] ?? -1e9;
-    if (f.t - last > 850) {
-      this.stepTimes = [];
-      this.lastStep = null;
-      body.cadence = 0;
-    } else if (times.length >= 2) {
+    const rate = (times: number[]) => {
+      const last = times[times.length - 1] ?? -1e9;
+      if (f.t - last > 1000) {
+        times.length = 0;
+        return 0;
+      }
+      if (times.length < 3) return 0;
       const mean = (last - times[0]) / (times.length - 1);
-      body.cadence = clamp(1000 / Math.max(mean, f.t - last), 0, 6);
-    }
+      return clamp(1000 / Math.max(mean, f.t - last), 0, 6);
+    };
+    const steps = rate(this.stepTimes);
+    if (!this.stepTimes.length) this.lastStep = null;
+    body.cadence = Math.max(steps, rate(this.bounceTimes));
     const target = body.cadence < 0.9 ? 0 : clamp(0.25 + (body.cadence - 0.9) * 0.36, 0, 1);
     body.run = lerp(body.run, target, 0.12);
     if (body.run < 0.02) body.run = 0;
@@ -235,16 +284,19 @@ export class Recognizer {
    */
   private updateKicks(f: PoseFrame) {
     const length = this.cal.thigh * 2;
-    const raise = (o: number) => 1 - (this.p(f, LM.ankleL + o)[1] - this.p(f, LM.hipL + o)[1]) / length;
+    // La altura sale de la imagen, que la mide mejor que la profundidad estimada del modelo.
+    const y = (i: number) => f.image[i * 4 + 1] * this.cal.metersPerUnit;
+    const raise = (o: number) => 1 - (y(LM.ankleL + o) - y(LM.hipL + o)) / length;
     const running = this.body.run > 0.3;
     for (const leg of this.legs) {
       const o = leg.side === 'L' ? 0 : 1;
       const joints = [LM.hipL + o, LM.kneeL + o, LM.ankleL + o];
-      if (joints.some((i) => f.world[i * 4 + 3] < 0.4)) {
+      // El pie suele asomar con poca confianza: al patear entra en el encuadre desde abajo.
+      if (joints.some((i, n) => f.image[i * 4 + 3] < (n === 2 ? 0.2 : 0.4))) {
         leg.clear();
         continue;
       }
-      const [hip, knee, ankle] = joints.map((i) => this.p(f, i));
+      const [hip, , ankle] = joints.map((i) => this.p(f, i));
       const up = raise(o);
       const { last } = leg;
       const here = { t: f.t, x: ankle[0] - hip[0], y: ankle[1] - hip[1], z: ankle[2] - hip[2] };
@@ -261,11 +313,11 @@ export class Recognizer {
       // Hacia fuera: a la izquierda del cuerpo con la pierna izquierda, y al revés.
       leg.out = Math.max(leg.out, (leg.side === 'L' ? here.x : -here.x) / length);
       if (!leg.armed) continue;
-      const other = f.world[(LM.ankleL + 1 - o) * 4 + 3] > 0.4 ? raise(1 - o) : 0;
-      const hanging = (ankle[1] - knee[1]) / this.cal.thigh;
+      const other = f.image[(LM.ankleL + 1 - o) * 4 + 3] > 0.2 ? raise(1 - o) : 0;
+      const hanging = (y(LM.ankleL + o) - y(LM.kneeL + o)) / this.cal.thigh;
       const behind = here.z / length > 0.12;
       const need = (running ? 0.62 : 0.5) / Math.sqrt(this.config.sensitivity);
-      const kicking = up > need && up - other > 0.35 && hanging < 0.6 && !behind && leg.peak > 2 / this.config.sensitivity;
+      const kicking = up > need && up - other > 0.35 && (hanging < 0.85 || up > 0.75) && !behind && leg.peak > 2 / this.config.sensitivity;
       if (!kicking) continue;
       leg.since ||= f.t;
       const rising = up > leg.high + 0.02;
@@ -391,7 +443,8 @@ export class Recognizer {
     arm.history.push(sample);
     while (arm.history.length && f.t - arm.history[0].t > 400) arm.history.shift();
 
-    const running = this.body.run > 0.3;
+    if (this.body.run > 0.3) this.runHold = f.t + 700;
+    const running = f.t < this.runHold;
     const threshold = (running ? 2.1 : 1.15) / this.config.sensitivity;
     // Listo otra vez si se para o si ya recoge: repitiendo mano deprisa, entre dos lecturas no se le ve parado.
     const back = v[0] * arm.went[0] + v[1] * arm.went[1] + v[2] * arm.went[2] < -0.5 * Math.hypot(...v) * Math.hypot(...arm.went);
@@ -414,6 +467,14 @@ export class Recognizer {
     arm.strike = null;
     const kind = this.classify(arm, strike, f, running);
     if (!kind) return; // amago, recogida o subida de guardia: el brazo sigue listo
+    const other = this.arms[arm.hand === 'L' ? 1 : 0];
+    // Dos golpes en el mismo instante no los da nadie: es el cuerpo entero moviéndose. Vale el primero.
+    if (f.t - other.lastAt < 90) {
+      arm.armed = false;
+      arm.cooldownUntil = f.t + REFRACTORY_MS;
+      return;
+    }
+    arm.lastAt = f.t;
     arm.armed = false;
     arm.went = [0, 1, 2].map((i) => strike.reduce((s, x) => s + x.v[i], 0)) as V3;
     arm.cooldownUntil = f.t + REFRACTORY_MS;
@@ -448,6 +509,10 @@ export class Recognizer {
     // Al correr los brazos se balancean: ahí se pide más.
     if (travel < (running ? 0.2 : 0.11)) return null;
     if (forward < -0.35 || up < -0.6 || across < -0.6) return null;
+    // Un golpe acaba a la altura de la cara o del pecho. Con la mano por debajo es el brazo suelto balanceándose.
+    const top = Math.max(...strike.map((x) => -x.rel[1])) / this.cal.armLength;
+    const last = -strike[strike.length - 1].rel[1] / this.cal.armLength;
+    if (top < -0.4 || last < -0.45) return null;
 
     const other = this.arms[arm.hand === 'L' ? 1 : 0];
     // Si suben las dos manos a la vez es guardia o brazos arriba, aunque una vaya algo retrasada.
@@ -461,7 +526,9 @@ export class Recognizer {
 
     const elbow = this.elbowAngle(f, arm.hand);
     if (up > 0.6 && up > forward && elbow < 145) {
-      return running && arm.peak < 3 / this.config.sensitivity ? null : 'uppercut';
+      // Acaba a la altura de la barbilla y sale con fuerza: subir el brazo sin más no lo es.
+      if (top < -0.2 || last < -0.3) return null;
+      return arm.peak < (running ? 3 : 2.2) / this.config.sensitivity ? null : 'uppercut';
     }
     if (across > 0.5 && across > forward * 0.8 && elbow < 155 && forward > -0.3) return 'hook';
     if ((forward > 0.5 || growth > (running ? 0.18 : 0.14)) && growth > 0.05) {

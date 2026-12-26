@@ -125,7 +125,7 @@ function Boxing({ spec }: { spec: Of<'boxing'> }) {
     <>
       {m.hurts > 0 && m.phase !== 'over' && <i key={m.hurts} className="hurt-flash" />}
       <div className="fight-top">
-        <div className="fighter me"><strong>{profile.name}</strong><Bar v={m.health / 100} className="hp" /><Bar v={m.stamina / 100} className="st" /></div>
+        <div className="fighter me"><strong>{profile.name}</strong><Bar v={m.health / 100} className="hp" /><Bar v={m.stamina / 100} className={`st${m.stamina < 25 ? ' low' : ''}`} /><small className="st-label">Fuerza</small></div>
         <div className="clock"><b>{clock(m.phase === 'rest' ? m.timer : m.clock)}</b><span>{m.phase === 'rest' ? 'Descanso' : `Asalto ${m.round} de ${m.opt.rounds}`}</span></div>
         <div className="fighter foe"><strong>{m.foeDef.name}</strong><Bar v={m.foeHealth / m.foeDef.health} className="hp" /><Bar v={m.foeStamina / 100} className="st" /></div>
       </div>
