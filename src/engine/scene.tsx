@@ -12,7 +12,7 @@ export const cinema = new Store<{ ok: boolean }>({ ok: true });
 
 /** Resolución del lienzo. Va como propiedad del Canvas: si se cambia por dentro, React la deshace al repintar. */
 export const resolution = new Store<{ dpr: number }>({ dpr: 1 });
-/** Emitiendo se dibuja a 768x432 y no se cambia en marcha: los marcadores van aparte, nítidos, y a algunas teles les sienta mal que cambie el vídeo. */
+/** Emitiendo se dibuja a 960x540 y no se cambia en marcha: los marcadores van aparte, nítidos, y a algunas teles les sienta mal que cambie el vídeo. */
 const CAST_DPR = castTune.dpr;
 
 /** Emitiendo, el juego va a un ritmo fijo: dibujar de más le quita la gráfica al detector y el muñeco te sigue tarde. */

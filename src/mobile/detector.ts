@@ -17,19 +17,25 @@ export async function openCamera(facing: Facing) {
   });
 }
 
-type Detect = (video: HTMLVideoElement, now: number, aspect: number) => Promise<PoseFrame | null>;
+interface Detect {
+  (video: HTMLVideoElement, now: number, aspect: number): Promise<PoseFrame | null>;
+  /** Imágenes a la vez: con dos, una se prepara mientras se analiza la otra. */
+  lanes?: number;
+}
 
 /** En un hilo aparte: así la detección no frena al juego cuando se dibuja en este mismo móvil. */
 function inWorker(): Promise<Detect> {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./detector.worker.ts', import.meta.url));
     let started = false;
-    let wait: { ok: (f: PoseFrame | null) => void; ko: (e: Error) => void } | null = null;
+    const waits = new Map<number, { ok: (f: PoseFrame | null) => void; ko: (e: Error) => void }>();
+    let next = 0;
     const fail = (why: string) => {
       const e = new Error(why);
       worker.terminate();
       reject(e);
-      wait?.ko(e);
+      waits.forEach((w) => w.ko(e));
+      waits.clear();
       if (started) ready = null; // se cayó a mitad: el siguiente intento empieza de cero
     };
     worker.onerror = (e) => fail(e.message || 'worker');
@@ -37,16 +43,19 @@ function inWorker(): Promise<Detect> {
       if (data.fail) return fail(data.fail);
       if (data.ready) {
         started = true;
-        return resolve(async (video, now, aspect) => {
+        const detect: Detect = async (video, now, aspect) => {
           const image = await createImageBitmap(video);
           return new Promise((ok, ko) => {
-            wait = { ok, ko };
-            worker.postMessage({ image, now, aspect }, [image]);
+            const id = next++;
+            waits.set(id, { ok, ko });
+            worker.postMessage({ id, image, now: now + performance.timeOrigin, aspect }, [image]);
           });
-        });
+        };
+        detect.lanes = data.lanes;
+        return resolve(detect);
       }
-      wait?.ok(data.frame);
-      wait = null;
+      waits.get(data.id)?.ok(data.frame);
+      waits.delete(data.id);
     };
   });
 }

@@ -9,7 +9,7 @@ import { Avatar } from '../../characters/Avatar';
 import type { Rig } from '../../characters/rig';
 import { input } from '../../engine/input';
 import { Debris, Spring } from '../../engine/physics';
-import { FirstPersonGloves } from '../../engine/firstperson';
+import { FirstPersonGloves, fists, target } from '../../engine/firstperson';
 import { DebrisMesh, Instances, Shake, Sun, useLabel, type Placement } from '../../engine/scene';
 import { Air } from '../../engine/ambience';
 import { Impact, ImpactMesh } from '../../engine/impact';
@@ -21,7 +21,7 @@ import { BodyAnimator } from '../../pose/simulator';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
 import { BLOW_NAMES as NAMES } from '../blows';
-import { attackKind, attackSide, type Match } from './match';
+import { attackKind, attackSide, LOW, type Match, type Plan } from './match';
 
 const PAD = new RoundedBoxGeometry(1, 1, 1, 4, 0.22);
 const CONFETTI = ['#e5383b', '#ffc531', '#3f9bf0', '#3ecf9b', '#ffffff'];
@@ -236,6 +236,10 @@ export function Outdoors() {
   );
 }
 
+const PLANS: Record<Plan, string> = {
+  body: 'Te busca el cuerpo', head: 'Te busca la cara', upper: 'Si te agachas, te espera abajo', press: '¡Te ve cansado!', fury: '¡Va a por todas!', feint: '¡Era un amago!',
+};
+
 export function BoxingScene({ match, session, onOver }: { match: Match; session: Session; onOver: () => void }) {
   const { profile } = save.get();
   const { settings } = profile;
@@ -243,7 +247,8 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
   const inside = view === 'first';
   const foeAnim = useMemo(() => new BodyAnimator(0.08), []);
   const foeRig = useRef<Rig>(null);
-  const recoil = useMemo(() => ({ foe: new Spring(150, 13), me: new Spring(150, 13), foeFall: 0, meFall: 0, cam: 0 }), []);
+  const myRig = useRef<Rig>(null);
+  const recoil = useMemo(() => ({ foe: new Spring(150, 13), me: new Spring(150, 13), foeFall: 0, meFall: 0, cam: 0, lunge: 0 }), []);
   const debris = useMemo(() => new Debris(150), []);
   const shake = useMemo(() => new Shake(), []);
   const excite = useMemo(() => ({ v: 0.2 }), []);
@@ -282,9 +287,11 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
 
   useGameLoop(session, (dt) => {
     freeze.current = Math.max(0, freeze.current - dt);
-    match.update(freeze.current ? dt * 0.08 : dt, input.body);
+    // Con teclado los guantes siempre están arriba: ahí solo vale la tecla de guardia.
+    match.update(freeze.current ? dt * 0.08 : dt, input.body, input.source === 'phone' ? input.world : undefined);
     const g = foeAnim.target;
     g.guard = match.foe === 'block' || match.foe === 'idle' ? 'high' : 'low';
+    g.stance = match.foe === 'down' ? 0 : 1;
     g.x = match.foeX * -0.5;
     g.lean = match.foe === 'dodge' ? -Math.sign(match.foeX) * 0.5 : 0;
     g.crouch = 0.08 + Math.sin(performance.now() / 210) * 0.05 + (match.attack && attackKind(match.attack) === 'body' ? 0.35 : 0);
@@ -312,15 +319,36 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
           pop(e.counter ? `¡Contra! ${NAMES[e.type]}` : e.body && e.type !== 'front' ? `${NAMES[e.type]} al cuerpo` : NAMES[e.type], e.counter ? 'great' : 'good', 600);
           break;
         }
-        case 'blocked': audio.fx('block'); pop('Bloqueado', 'info', 500); break;
+        case 'blocked':
+          audio.fx('block');
+          foeRig.current?.handPosition(Math.random() < 0.5 ? 'L' : 'R', spot);
+          impact.glow = 0.3;
+          impact.hit(spot.x, spot.y, spot.z + 0.12, inside ? 0.22 : 0.4, '#dff1ff');
+          pop('Bloqueado', 'info', 500);
+          break;
         case 'whiff': pop('Al aire', 'info', 450); break;
         case 'hurt':
           audio.fx('hurt');
           recoil.me.kick(3.5);
+          if (!/^(body|front)/.test(e.attack)) myRig.current?.jolt(0.7, /^(hook|high)/.test(e.attack) ? (e.attack.endsWith('L') ? 1 : -1) : 0);
           shake.hit(0.55);
-          pop('¡Te ha dado!', 'bad');
+          pop(!e.half ? '¡Te ha dado!' : /^(body|front)/.test(e.attack) ? '¡Al cuerpo! Baja los codos' : '¡A la cara! Sube los guantes', 'bad');
           break;
-        case 'guarded': audio.fx('block'); pop('¡Buena guardia!', 'good'); break;
+        case 'plan': pop(PLANS[e.plan], 'info', 1500); break;
+        case 'guarded': {
+          // El choque se ve en el guante que lo ha parado.
+          audio.fx('block');
+          const hard = /^(hook|upper|high|front)/.test(e.attack) ? 1 : 0.65;
+          if (inside) spot.copy(fists[e.hand]);
+          else myRig.current?.handPosition(e.hand, spot);
+          fists.knock(e.hand, hard);
+          recoil.me.kick(0.9 * hard);
+          shake.hit(0.12 * hard);
+          impact.glow = 0.3;
+          impact.hit(spot.x, spot.y, spot.z - 0.1, inside ? 0.2 : 0.45, '#dff1ff');
+          pop('¡Parado con el guante!', 'good');
+          break;
+        }
         case 'evaded': audio.fx('whoosh'); pop('¡Esquivado! Contraataca', 'great'); break;
         case 'bell': audio.fx('bell'); excite.v = 0.8; break;
         case 'down':
@@ -384,6 +412,9 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
     if (inside) {
       // Los ojos del jugador: se agachan, se inclinan y caen a la lona con él.
       const { body } = input;
+      // Si se aparta, el puño sigue recto y se ve pasar al lado.
+      target.on = match.foe !== 'down' && Math.abs(match.foeX * 0.5 - body.x * 0.42) < 0.3;
+      target.at.set(match.foeX * 0.5, (body.crouch > LOW ? 0.8 : 1.14) * match.foeDef.look.height, -0.42);
       const bob = Math.sin(performance.now() / 260) * 0.008;
       const fall = recoil.meFall;
       camera.position.set(body.x * 0.42 + body.lean * 0.22, 1.3 * profile.look.height - Math.min(body.crouch, 1.1) * 0.46 + bob - fall * 0.85, 0.86 + push * 0.35 + fall * 0.3);
@@ -406,6 +437,7 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
 
   const camera = useThree((s) => s.camera) as THREE.PerspectiveCamera;
   useEffect(() => () => {
+    target.on = false;
     camera.fov = 50; // el resto de pantallas usan el objetivo normal
     camera.updateProjectionMatrix();
   }, [camera]);
@@ -420,11 +452,16 @@ export function BoxingScene({ match, session, onOver }: { match: Match; session:
         onFrame={(rig, dt) => {
           const down = match.foe === 'down';
           recoil.foeFall += ((down ? 1 : 0) - recoil.foeFall) * (1 - Math.exp(-dt / (down ? 0.16 : 0.3)));
-          rig.group.position.set(match.foeX * 0.5, recoil.foeFall * 0.12, -0.42 - recoil.foe.update(dt) * 0.35 - recoil.foeFall * 0.4);
+          // Se echa atrás para cargar y entra con todo el peso al pegar.
+          const step = match.foe === 'strike' ? 0.15 : match.foe === 'telegraph' ? -0.06 : 0;
+          recoil.lunge += (step - recoil.lunge) * (1 - Math.exp(-dt / (step > 0 ? 0.05 : 0.14)));
+          rig.effort = 1 - match.foeStamina / 100;
+          rig.group.position.set(match.foeX * 0.5, recoil.foeFall * 0.12, -0.42 + recoil.lunge - recoil.foe.update(dt) * 0.35 - recoil.foeFall * 0.4);
           rig.group.rotation.set(-recoil.foe.x * 0.55 - recoil.foeFall * 1.45, 0, 0);
         }} />
-      {inside ? <FirstPersonGloves legs /> : <Avatar look={profile.look} rotation={Math.PI} position={[0, 0, 0.62]} shadow
+      {inside ? <FirstPersonGloves legs /> : <Avatar look={profile.look} rigRef={myRig} rotation={Math.PI} position={[0, 0, 0.62]} shadow
         onFrame={(rig) => {
+          rig.effort = 1 - match.stamina / 100;
           rig.group.position.set(-0.3 - input.body.x * 0.42, 0, -recoil.me.x * 0.3);
           rig.group.rotation.x = -recoil.me.x * 0.4 - recoil.meFall * 1.4;
         }} />}

@@ -7,3 +7,4 @@ android/build
 *.log
 .DS_Store
 *.blend1
+android/.libs

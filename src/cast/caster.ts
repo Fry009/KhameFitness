@@ -11,7 +11,7 @@ export const castPort = Number(new URLSearchParams(location.search).get('emite')
  * Reparto de la gráfica del móvil entre el juego y el detector del cuerpo, medido en un Poco X3 Pro: así salen
  * 60 imágenes y 20 posturas por segundo. Bajar de 60 no compensa: el vídeo tarda el doble en llegar a la tele.
  */
-export const castTune = { fps: 60, dpr: 0.6, smooth: false, rim: false };
+export const castTune = { fps: 60, dpr: 0.75, smooth: false, rim: true };
 
 export type FromScreen = { nav: NavAction } | { click: number } | { lag: number; fps: number };
 export interface CastState { on: boolean; fps: number; lag: number }

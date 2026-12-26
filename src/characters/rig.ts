@@ -1,15 +1,24 @@
 import * as THREE from 'three';
 import { LM, type Hand, type KickType, type PunchType } from '../pose/types';
+import { aim, bend, slope, type Blow } from '../engine/limbs';
+import { finish } from '../engine/shading';
 import type { Look } from './looks';
 
 const L = { shoulder: 0.185, hip: 0.095, torso: 0.42, upper: 0.2, fore: 0.19, thigh: 0.28, shin: 0.28 };
 const UP = new THREE.Vector3(0, 1, 0);
+/** Del centro de la cabeza al del guante cuando se tocan. */
+const CLEAR = 0.305;
+const SOFT = new THREE.Vector3(0, 0.7, 0.7);
+const FRONT = new THREE.Vector3(0, 0.15, 1);
 const TINTS: Record<string, keyof Look> = {
   skin: 'skin', hair: 'hairColor', shirt: 'shirt', shorts: 'shorts', gloves: 'gloves', eyes: 'eyes',
 };
 /** Borde de luz: separa la figura del fondo como en un juego de estudio, sin luces extra. */
-function rim(m: THREE.MeshPhongMaterial, strength: number) {
-  m.onBeforeCompile = (s) => {
+function rim(m: THREE.MeshPhongMaterial, strength: number, name: string) {
+  finish(m, name);
+  const before = m.onBeforeCompile;
+  m.onBeforeCompile = (s, gl) => {
+    before.call(m, s, gl);
     s.uniforms.rimPower = { value: strength };
     s.fragmentShader = `uniform float rimPower;\n${s.fragmentShader}`.replace(
       '#include <opaque_fragment>',
@@ -18,7 +27,7 @@ function rim(m: THREE.MeshPhongMaterial, strength: number) {
       #include <opaque_fragment>`);
   };
   m.defines = { ...m.defines, KB_OWN_RIM: '' };
-  m.customProgramCacheKey = () => 'rim';
+  m.customProgramCacheKey = () => `rim-${name}`;
 }
 
 /** Hacia dónde van brazo y antebrazo en cada golpe: [hacia fuera, arriba, adelante]. */
@@ -28,7 +37,16 @@ const STRIKE: Record<'straight' | 'hook' | 'uppercut', { upper: number[]; fore: 
   uppercut: { upper: [-0.1, -0.25, 1], fore: [-0.2, 1, 0.45], palm: [0, 0, -1] },
 };
 
-const shadowGeo = new THREE.CircleGeometry(0.42, 24);
+/** Sombra de contacto que se apaga hacia el borde: la del sol la dibuja la luz. */
+const shadowGeo = new THREE.CircleGeometry(0.42, 28);
+shadowGeo.setAttribute('color', new THREE.Float32BufferAttribute(
+  Array.from({ length: shadowGeo.attributes.position.count }, (_, i) => [0, 0, 0, i ? 0 : 1]).flat(), 4));
+
+/** Borde de arriba de los párpados en el modelo: se cierran desde ahí. */
+const LID_TOP = 0.323;
+/** Lo que caen los párpados en reposo según el gesto. */
+const LID_REST: Record<string, number> = { sonrisa: 0, serio: 0.2, fiero: 0.26 };
+const limit = (v: number, m: number) => Math.max(-m, Math.min(m, v));
 
 /**
  * Personaje articulado que copia una pose de 33 puntos.
@@ -43,11 +61,26 @@ export class Rig {
   private ready = false;
   private strikes: Record<Hand, number> = { L: 0, R: 0 };
   private strokes: Record<Hand, keyof typeof STRIKE> = { L: 'straight', R: 'straight' };
+  private blows: Record<Hand, { tilt: number; force: number }> = { L: { tilt: 0, force: 0.6 }, R: { tilt: 0, force: 0.6 } };
   private kicks: Record<Hand, { t: number; type: KickType }> = { L: { t: 0, type: 'front' }, R: { t: 0, type: 'front' } };
   /** Latigazo de la cabeza al recibir: x = hacia atrás, y = hacia el lado. */
   private snap = { x: 0, y: 0 };
+  /** Lo que queda de cara de dolor, en segundos. */
+  private hurt = 0;
+  private hurting = false;
+  /** Hacia dónde mira la cabeza de verdad; `level` es su inclinación normal, que cambia con cada persona y cámara. */
+  private gaze = { yaw: 0, pitch: 0, roll: 0, level: 0, known: false };
+  private feet: Record<Hand, { yaw: number; pitch: number }> = { L: { yaw: 0.18, pitch: 0 }, R: { yaw: -0.18, pitch: 0 } };
+  private blink = 1 + Math.random() * 3;
+  private lungs = Math.random() * 6;
+  /** 0 descansado, 1 sin aire: respira más hondo y más deprisa. */
+  effort = 0.2;
   private m = new THREE.Matrix4();
   private v = Array.from({ length: 12 }, () => new THREE.Vector3());
+  private aimed = new THREE.Vector3();
+  private skull = new THREE.Vector3();
+  private wrist = new THREE.Vector3();
+  private elbow = new THREE.Vector3();
   private look!: Look;
   private shadow: THREE.Mesh;
 
@@ -60,7 +93,7 @@ export class Rig {
       const m = src.name === 'gloves'
         ? new THREE.MeshPhongMaterial({ color, shininess: 70, specular: 0x555555 })
         : new THREE.MeshPhongMaterial({ color, shininess: 28, specular: 0x1c1c1c }); // brillo leve de juguete
-      rim(m, src.name === 'gloves' ? 0.75 : 0.5);
+      rim(m, src.name === 'gloves' ? 0.75 : 0.5, src.name);
       m.side = src.side;
       m.name = src.name;
       if (opts.ghost) {
@@ -84,12 +117,13 @@ export class Rig {
     };
     take('head');
     take('torso');
+    take('pelvis');
     for (const n of ['upperArm', 'foreArm', 'glove', 'thigh', 'shin', 'shoe']) {
       take(n, `${n}L`);
       take(n, `${n}R`);
     }
     this.parts.gloveL.scale.x = -1;
-    this.shadow = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false }));
+    this.shadow = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: opts.castShadow ? 0.45 : 0.6, depthWrite: false }));
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.015;
     this.group.add(this.body, this.shadow);
@@ -105,15 +139,16 @@ export class Rig {
     this.parts.head.traverse((o) => {
       if (o.name.startsWith('hair_') && !o.name.startsWith(`hair_${look.hair}`)) o.visible = false;
       else if (o.name.startsWith('extra_') && !o.name.startsWith(`extra_${look.extra}`)) o.visible = false;
-      else if (o.name.startsWith('face_') && !o.name.startsWith(`face_${look.face}`)) o.visible = false;
+      else if (o.name.startsWith('face_') && !o.name.startsWith(`face_${this.hurting ? 'dolor' : look.face}`)) o.visible = false;
       else o.visible = true;
     });
     this.body.scale.setScalar(look.height);
-    this.parts.torso.scale.set(look.build, 1, look.build);
+    this.parts.pelvis.scale.set(look.build, 1, look.build);
   }
 
   /** Exagera un golpe reconocido: la profundidad que ve una sola cámara siempre se queda corta. */
-  strike(hand: Hand, type: PunchType = 'jab') {
+  strike(hand: Hand, type: PunchType = 'jab', { power = 0.6, up }: Blow = {}) {
+    this.blows[hand] = { tilt: slope(type, up), force: power };
     this.strikes[hand] = 1;
     this.strokes[hand] = type === 'hook' || type === 'uppercut' ? type : 'straight';
   }
@@ -126,6 +161,51 @@ export class Rig {
   jolt(power: number, side: number) {
     this.snap.x = -power;
     this.snap.y = side * power;
+    this.hurt = 0.28 + power * 0.25;
+  }
+
+  /** Parpadeo, gesto al recibir y respiración: lo que hace que no parezca un muñeco. */
+  private live(dt: number) {
+    this.hurt = Math.max(0, this.hurt - dt);
+    if (this.hurt > 0 !== this.hurting) {
+      this.hurting = this.hurt > 0;
+      this.setLook(this.look);
+    }
+    this.blink -= dt;
+    if (this.blink < -0.16) this.blink = 1.6 + Math.random() * 3.6;
+    const shut = this.blink < 0 ? Math.sin((Math.PI * -this.blink) / 0.16) : 0;
+    const lid = Math.max(this.hurting ? 0.62 : LID_REST[this.look.face], shut);
+    const lids = this.parts.head.getObjectByName('lids')!;
+    lids.visible = lid > 0.03;
+    lids.scale.y = Math.max(0.01, lid);
+    lids.position.y = LID_TOP * (1 - lids.scale.y);
+    this.lungs += dt * (1.7 + this.effort * 3.6);
+    const breath = Math.sin(this.lungs) * (0.008 + this.effort * 0.02);
+    this.parts.torso.scale.set(this.look.build * (1 + breath * 0.6), 1 + breath * 0.35, this.look.build * (1 + breath * 1.6));
+  }
+
+  /** La cabeza sigue a la del jugador: nariz y orejas dicen hacia dónde mira. */
+  private face(world: Float32Array, dt: number) {
+    const { gaze } = this;
+    const at = (i: number, c: number) => (c ? -1 : 1) * world[i * 4 + c];
+    const seen = Math.min(world[LM.nose * 4 + 3], world[LM.earL * 4 + 3], world[LM.earR * 4 + 3]) > 0.4;
+    let yaw = 0, pitch = 0, roll = 0;
+    if (seen) {
+      const f = [0, 1, 2].map((c) => at(LM.nose, c) - (at(LM.earL, c) + at(LM.earR, c)) / 2);
+      const far = Math.max(0.05, Math.hypot(...f));
+      yaw = Math.asin(limit(f[0] / far, 0.98));
+      const tip = Math.asin(limit(f[1] / far, 0.98));
+      if (!gaze.known) gaze.level = tip;
+      gaze.known = true;
+      gaze.level += (tip - gaze.level) * (1 - Math.exp(-dt / 5));
+      pitch = tip - gaze.level;
+      roll = Math.atan2(at(LM.earL, 1) - at(LM.earR, 1), Math.max(0.05, Math.abs(at(LM.earL, 0) - at(LM.earR, 0))));
+    }
+    // El modelo preciso coloca mejor la cabeza, pero le tiembla más.
+    const k = 1 - Math.exp(-dt / 0.11);
+    gaze.yaw += (limit(yaw, 0.95) - gaze.yaw) * k;
+    gaze.pitch += (limit(pitch, 0.5) - gaze.pitch) * k;
+    gaze.roll += (limit(roll, 0.5) - gaze.roll) * k;
   }
 
   footPosition(side: Hand, out: THREE.Vector3) {
@@ -149,7 +229,7 @@ export class Rig {
     for (let i = 0; i < 33; i++) {
       p[i].lerp(t.set(world[i * 4], -world[i * 4 + 1], -world[i * 4 + 2]), k);
     }
-    const { parts, v } = this;
+    const { parts, v, aimed } = this;
     const [, dir, spine, across, chest, hipLine, a, b, c, z, x] = v;
 
     spine.addVectors(p[LM.shoulderL], p[LM.shoulderR]).sub(p[LM.hipL]).sub(p[LM.hipR]).normalize();
@@ -163,14 +243,23 @@ export class Rig {
       this.m.makeBasis(x, up, z);
       o.quaternion.setFromRotationMatrix(this.m);
     };
+    this.live(dt);
     parts.torso.position.set(0, 0, 0);
     orient(parts.torso, spine, across);
+    // La cadera gira con las piernas y no con los hombros: el cuerpo se retuerce por la cintura.
+    a.copy(spine).lerp(UP, 0.6).normalize();
+    orient(parts.pelvis, a, hipLine);
 
-    // La cabeza acompaña al tronco solo en parte y mira siempre hacia delante.
+    // La cabeza acompaña al tronco solo en parte: hacia dónde mira lo dice la del jugador.
     parts.head.position.copy(chest);
     a.copy(spine).lerp(UP, 0.55).normalize();
-    b.set(1, 0, 0).lerp(across, 0.35).normalize();
+    b.set(1, 0, 0);
     orient(parts.head, a, b);
+    this.face(world, dt);
+    const { gaze } = this;
+    parts.head.rotateY(gaze.yaw);
+    parts.head.rotateX(-gaze.pitch);
+    parts.head.rotateZ(gaze.roll * 0.7);
     const { snap } = this;
     if (Math.abs(snap.x) > 0.002) {
       parts.head.rotateX(snap.x * 0.75);
@@ -180,28 +269,52 @@ export class Rig {
       snap.y *= calm;
     }
 
+    this.skull.copy(chest).add(t.set(0, 0.235, 0).applyQuaternion(parts.head.quaternion));
     let lowest = 1e9;
     for (const hand of ['L', 'R'] as Hand[]) {
       const o = hand === 'L' ? 0 : 1;
       const k2 = hand === 'L' ? 1 : -1;
       const s = this.strikes[hand];
-      if (s > 0) this.strikes[hand] = Math.max(0, s - dt / 0.24);
+      const blow = this.blows[hand];
+      if (s > 0) this.strikes[hand] = Math.max(0, s - dt / (0.34 - 0.08 * blow.force));
       const stroke = STRIKE[this.strokes[hand]];
-      const reach = Math.sin(Math.PI * Math.min(1, s)) * 0.75;
-      const toward = (d: number[]) => t.set(k2 * d[0], d[1], d[2]);
+      // Sale de golpe y recoge más despacio.
+      const reach = Math.sin(Math.PI * (1 - Math.min(1, s)) ** 0.6) * (0.78 + 0.14 * blow.force);
+      const toward = (d: number[], tilt = 0) => t.set(k2 * d[0], d[1] + tilt, d[2]);
+      // El golpe se exagera solo si el brazo ya va hacia ahí: si el reconocido no es el que se ve, manda la postura del jugador.
+      const follow = (d: THREE.Vector3, to: THREE.Vector3) => {
+        const w = reach * Math.min(1, Math.max(0, (d.dot(to.normalize()) + 0.2) / 0.9));
+        if (w > 0) d.lerp(to, w).normalize();
+      };
 
       a.copy(chest).addScaledVector(across, k2 * L.shoulder * this.look.build * 0.98);
       const upper = parts[`upperArm${hand}`];
       upper.position.copy(a);
       dir.subVectors(p[LM.elbowL + o], p[LM.shoulderL + o]).normalize();
-      if (reach) dir.lerp(toward(stroke.upper), reach).normalize();
-      upper.quaternion.setFromUnitVectors(UP, dir);
+      if (reach) follow(dir, toward(stroke.upper, blow.tilt));
+      aimed.copy(dir);
       b.copy(a).addScaledVector(dir, L.upper);
       const fore = parts[`foreArm${hand}`];
       fore.position.copy(b);
       dir.subVectors(p[LM.wristL + o], p[LM.elbowL + o]).normalize();
-      if (reach) dir.lerp(toward(stroke.fore), reach).normalize();
-      fore.quaternion.setFromUnitVectors(UP, dir);
+      if (reach) follow(dir, toward(stroke.fore, blow.tilt * (this.strokes[hand] === 'hook' ? 0.3 : 1)));
+      // La cabeza es grande y los brazos cortos: el guante se apoya en la cara, no la atraviesa.
+      const { skull, wrist, elbow } = this;
+      wrist.copy(b).addScaledVector(dir, L.fore);
+      t.copy(wrist).addScaledVector(dir, 0.12).sub(skull);
+      const inside = CLEAR - t.length();
+      if (inside > 0) {
+        t.z += 0.12; // antes hacia delante que hacia los lados
+        wrist.addScaledVector(t.normalize(), inside);
+        bend(a, wrist, L.upper, L.fore, t.subVectors(b, a), elbow);
+        aimed.subVectors(elbow, a).normalize();
+        b.copy(elbow);
+        fore.position.copy(b);
+        dir.subVectors(wrist, b).normalize();
+      }
+      // El bíceps mira hacia donde dobla el codo; con el brazo recto, hacia arriba y adelante.
+      aim(upper.quaternion, aimed, t.copy(dir).addScaledVector(SOFT, 0.3));
+      aim(fore.quaternion, dir, t.copy(aimed).negate().addScaledVector(SOFT, 0.3));
       const glove = parts[`glove${hand}`];
       glove.position.copy(b).addScaledVector(dir, L.fore);
       // Palmas enfrentadas en guardia, hacia abajo al estirar y según el golpe al pegar.
@@ -210,7 +323,7 @@ export class Rig {
       x.crossVectors(dir, c).normalize();
       if (x.lengthSq() > 0.5) glove.quaternion.setFromRotationMatrix(this.m.makeBasis(x, dir, z.crossVectors(x, dir)));
       else glove.quaternion.copy(fore.quaternion);
-      const g = 1 + reach * 0.3;
+      const g = 1 + reach * (0.12 + 0.25 * blow.force);
       glove.scale.set(hand === 'L' ? -g : g, g, g);
 
       c.copy(hipLine).multiplyScalar(k2 * L.hip * this.look.build);
@@ -224,19 +337,34 @@ export class Rig {
       // La circular entra desde fuera; la frontal va recta.
       const from = kick.type === 'round' ? k2 * (kick.t - 0.45) * 1.6 : 0;
       if (lift > 0) dir.lerp(t.set(from, high, 0.9).normalize(), lift * 0.95).normalize();
-      thigh.quaternion.setFromUnitVectors(UP, dir);
+      aimed.copy(dir);
       c.addScaledVector(dir, L.thigh);
       const shin = parts[`shin${hand}`];
       shin.position.copy(c);
       dir.subVectors(p[LM.ankleL + o], p[LM.kneeL + o]).normalize();
       if (lift > 0) dir.lerp(t.set(from * 0.7, high + 0.12, 0.9).normalize(), lift * 0.95).normalize();
-      shin.quaternion.setFromUnitVectors(UP, dir);
+      // La rótula, hacia donde dobla la rodilla.
+      aim(thigh.quaternion, aimed, t.copy(dir).negate().addScaledVector(FRONT, 0.3));
+      aim(shin.quaternion, dir, t.copy(aimed).addScaledVector(FRONT, 0.3));
       c.addScaledVector(dir, L.shin);
       const shoe = parts[`shoe${hand}`];
       shoe.position.copy(c);
       // En el aire el pie acompaña a la espinilla y enseña la suela.
       const air = dir.z > 0 ? Math.min(1, Math.max(0, dir.y + 0.75) / 0.75) : 0;
-      shoe.rotation.set(-1.35 * air, k2 * 0.18 * (1 - air), 0);
+      const foot = this.feet[hand];
+      const [heel, toe] = [LM.heelL + o, LM.footL + o];
+      const calm = 1 - Math.exp(-dt / 0.2);
+      if (Math.min(world[heel * 4 + 3], world[toe * 4 + 3]) > 0.5) {
+        const [fx, fy, fz] = [p[toe].x - p[heel].x, p[toe].y - p[heel].y, p[toe].z - p[heel].z];
+        // De frente a la cámara el fondo del pie casi no se mide: con menos de 9 cm salía torcido del todo.
+        foot.yaw += (limit(Math.atan2(fx, Math.max(0.09, fz)), 0.75) - foot.yaw) * calm;
+        // Solo de puntillas de verdad: con el pie plano la cámara baila unos grados.
+        foot.pitch += (Math.max(0, Math.min(0.7, Math.atan2(-fy, Math.hypot(fx, fz)) - 0.4)) - foot.pitch) * calm;
+      } else {
+        foot.yaw += (k2 * 0.2 - foot.yaw) * calm;
+        foot.pitch -= foot.pitch * calm;
+      }
+      shoe.rotation.set(-1.35 * air + foot.pitch * (1 - air), foot.yaw * (1 - air), 0, 'YXZ');
       lowest = Math.min(lowest, c.y);
     }
     // El pie más bajo toca el suelo: agacharse baja el cuerpo y las rodillas no lo hacen flotar.

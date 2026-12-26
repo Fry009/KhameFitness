@@ -104,7 +104,8 @@ export class Tracker {
       this.state.set({ camera: 'on' });
       this.recalibrate();
       let last = -1;
-      let busy = false;
+      let busy = 0;
+      let latest = 0;
       let broken = 0;
       const probe = document.createElement('canvas');
       probe.width = probe.height = 12;
@@ -112,18 +113,26 @@ export class Tracker {
       const tick = () => {
         if (run !== this.run) return;
         requestAnimationFrame(tick);
-        if (busy || video.readyState < 2 || video.currentTime === last || document.hidden) return;
+        look();
+      };
+      const look = () => {
+        if (run !== this.run || busy >= (detect.lanes ?? 1) || video.readyState < 2 || video.currentTime === last || document.hidden) return;
         last = video.currentTime;
         const now = performance.now();
         const aspect = video.videoWidth / video.videoHeight;
-        busy = true;
+        busy++;
         detect(video, now, aspect).then((frame) => {
-          if (run === this.run) this.process(frame, now, aspect);
+          if (run !== this.run || now < latest) return; // llegó otra más nueva antes
+          latest = now;
+          this.process(frame, now, aspect);
         }).catch((e) => {
           // Un fotograma corrupto no para la partida; si se cayó el detector entero, se vuelve a abrir.
           console.warn(e);
           if (run === this.run && ++broken > 20) void this.start();
-        }).finally(() => { busy = false; });
+        }).finally(() => {
+          busy--;
+          look(); // sin esperar al siguiente repintado
+        });
         if (now - probed > 1500) {
           probed = now;
           const c = probe.getContext('2d', { willReadFrequently: true })!;

@@ -11,7 +11,7 @@ const KICK_SECONDS: Record<KickType, number> = { front: 0.7, round: 0.8 };
 export class BodyAnimator {
   state: SynthState = restState();
   world: Float32Array = new Float32Array(33 * 4);
-  target = { x: 0, lean: 0, crouch: 0, run: 0, twist: 0, armsUp: 0, armsOut: 0, bend: 0, guard: 'high' as SynthState['guard'] };
+  target = { x: 0, lean: 0, crouch: 0, run: 0, twist: 0, armsUp: 0, armsOut: 0, bend: 0, stance: 0, guard: 'high' as SynthState['guard'] };
   phase = 0;
   private queue: { hand: Hand; type: PunchType; speed: number }[] = [];
   private kneeHold: Record<Hand, number> = { L: 0, R: 0 };
@@ -59,6 +59,7 @@ export class BodyAnimator {
     s.crouch = lerp(s.crouch, g.crouch, k);
     s.armsUp = lerp(s.armsUp, g.armsUp, k);
     s.armsOut = lerp(s.armsOut, g.armsOut, k);
+    s.stance = lerp(s.stance, g.stance, k);
     s.guard = g.guard;
     s.legsOut = 0;
     if (this.jackP < 1) {
@@ -71,7 +72,7 @@ export class BodyAnimator {
     }
     if (s.wave !== null && (s.wave += dt / WAVE_SECONDS) >= 1) s.wave = null;
 
-    let twist = g.twist;
+    let twist = g.twist - 0.18 * s.stance;
     for (const hand of ['L', 'R'] as Hand[]) {
       const key = hand === 'L' ? 'punchL' : 'punchR';
       const a = s[key];

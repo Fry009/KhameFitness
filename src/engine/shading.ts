@@ -51,3 +51,27 @@ export function installShading() {
 /** Intensidad de la veta, para `defines` de un material. */
 export const grain = (amount: number) => ({ GRAIN: amount.toFixed(2) });
 installShading();
+
+/** Acabado de cada material del personaje, fijo a la pieza para que no resbale al moverse. */
+const FINISH: Record<string, string> = {
+  // Cuero: poro, arrugas suaves y el reflejo del cielo.
+  gloves: `float kbPore = kbNoise( vKbAt * 150. ) - .5, kbFold = kbNoise( vKbAt * vec3( 22., 60., 22. ) ) - .5;
+    outgoingLight *= 1. + kbFold * .2 + kbPore * .12;
+    vec3 kbSky = ( vec4( reflect( - normalize( vViewPosition ), normal ), 0. ) * viewMatrix ).xyz;
+    outgoingLight += vec3( .9, .96, 1. ) * smoothstep( .5, .95, kbSky.y + kbFold * .12 ) * .2;`,
+  // Tela: pliegues anchos y trama.
+  cloth: `float kbDrape = kbNoise( vKbAt * vec3( 16., 7., 16. ) ) - .5;
+    outgoingLight *= 1. + kbDrape * .26 + ( kbNoise( vKbAt * 190. ) - .5 ) * .1;`,
+  // Piel: los bordes se calientan, como si dejara pasar la luz.
+  skin: `float kbWarm = 1. - saturate( dot( normalize( vViewPosition ), normal ) );
+    outgoingLight += diffuseColor.rgb * vec3( .24, .05, .02 ) * kbWarm * kbWarm;`,
+};
+export function finish(m: THREE.MeshPhongMaterial, name: string) {
+  const code = FINISH[name === 'shirt' || name === 'shorts' ? 'cloth' : name];
+  if (!code) return;
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = `varying vec3 vKbAt;\n${s.vertexShader}`.replace('#include <begin_vertex>', '#include <begin_vertex>\nvKbAt = position;');
+    s.fragmentShader = `varying vec3 vKbAt;\n${s.fragmentShader}`.replace('#include <opaque_fragment>', `{ ${code} }\n#include <opaque_fragment>`);
+  };
+  m.customProgramCacheKey = () => `finish-${name}`;
+}

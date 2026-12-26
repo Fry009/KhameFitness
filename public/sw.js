@@ -1,5 +1,5 @@
 // Red primero y caché de respaldo: siempre la última versión, pero arranca sin conexión.
-const CACHE = 'khamebox-2';
+const CACHE = 'khamebox-3';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((k) => Promise.all(k.filter((n) => n !== CACHE).map((n) => caches.delete(n)))).then(() => self.clients.claim())));

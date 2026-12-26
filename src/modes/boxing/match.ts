@@ -1,13 +1,16 @@
 import type { BodyState, Hand, KickMove, PunchMove } from '../../pose/types';
 import { clamp } from '../../pose/types';
 import { isKick, type Strike } from '../blows';
+import { cover } from './cover';
 import type { Attack, Opponent } from './opponents';
 
 export type Phase = 'intro' | 'fight' | 'rest' | 'foeDown' | 'playerDown' | 'over';
 export type FoeState = 'idle' | 'telegraph' | 'strike' | 'recover' | 'block' | 'dodge' | 'stunned' | 'down';
 export type FightEvent =
   | { e: 'hit'; power: number; counter: boolean; damage: number; hand: Hand; type: Strike; body: boolean }
-  | { e: 'blocked' } | { e: 'whiff' } | { e: 'hurt'; damage: number; attack: Attack } | { e: 'guarded' } | { e: 'evaded' }
+  | { e: 'blocked' } | { e: 'whiff' } | { e: 'hurt'; damage: number; attack: Attack; half: boolean }
+  /** El rival te ha cogido el truco, o cambia de plan. */
+  | { e: 'plan'; plan: Plan } | { e: 'guarded'; attack: Attack; hand: Hand } | { e: 'evaded' }
   | { e: 'telegraph'; attack: Attack } | { e: 'bell' } | { e: 'down'; who: 'foe' | 'player' } | { e: 'count'; n: number }
   | { e: 'up'; who: 'foe' | 'player' } | { e: 'over' };
 
@@ -21,6 +24,7 @@ export interface MatchOptions {
   kicks?: boolean;
   rand?: () => number;
 }
+export type Plan = 'body' | 'head' | 'upper' | 'press' | 'fury' | 'feint';
 export type Outcome = 'KO' | 'KOT' | 'puntos' | 'nulo';
 
 const DAMAGE: Record<Strike, number> = { jab: 1.6, cross: 2.3, hook: 2.8, uppercut: 3.4, front: 3.8, round: 4.6 };
@@ -35,8 +39,8 @@ const GET_UP_WORK = 16;
 export const attackSide = (a: Attack): Hand => (a.endsWith('L') ? 'L' : 'R');
 export const attackKind = (a: Attack) => a.slice(0, -1) as 'jab' | 'hook' | 'upper' | 'body' | 'front' | 'high';
 
-/** Qué defensas sirven contra cada ataque; se usa también para las ayudas en pantalla. */
-export function defended(a: Attack, b: BodyState): 'evade' | 'guard' | null {
+/** Qué defensas sirven contra cada ataque; con `world`, también vale un solo guante en el camino del golpe. */
+export function defended(a: Attack, b: BodyState, world?: Float32Array): 'evade' | 'guard' | null {
   const kind = attackKind(a);
   const shift = b.x * 0.6 + b.lean * 1.3;
   if (kind === 'hook' || kind === 'high' ? b.crouch > LOW : kind === 'jab' && b.crouch > 0.5) return 'evade';
@@ -45,7 +49,7 @@ export function defended(a: Attack, b: BodyState): 'evade' | 'guard' | null {
   const away = attackSide(a) === 'L' ? -1 : 1;
   if (kind === 'hook' || kind === 'high' ? shift * away > 0.5 : Math.abs(shift) > 0.42) return 'evade';
   if (kind === 'body' || kind === 'front' ? b.guard === 'low' : b.guard === 'high') return 'guard';
-  return null;
+  return world && cover(a, world) ? 'guard' : null;
 }
 
 /** Combate completo sin dibujar nada: reglas, IA, resistencia, caídas y tarjetas. */
@@ -86,6 +90,11 @@ export class Match {
   private foeWillRise = false;
   private rand: () => number;
   private struck = false;
+  /** Costumbres del jugador en los últimos segundos: parte del tiempo que pasa en cada postura. */
+  private habit = { high: 0, low: 0, crouch: 0 };
+  private planAt: Partial<Record<Plan, number>> = {};
+  private fought = 0;
+  private feinted = false;
 
   constructor(readonly foeDef: Opponent, readonly opt: MatchOptions) {
     this.clock = opt.roundSeconds;
@@ -113,10 +122,44 @@ export class Match {
   private idle() {
     this.attack = null;
     const tired = this.foeStamina < 30 ? 1.5 : 1;
-    this.setFoe('idle', (this.foeDef.pause / this.opt.difficulty) * tired * (0.6 + this.rand() * 0.8));
+    const press = this.foeStamina > 40 && (this.stamina < 30 || this.health < 35) ? this.foeDef.style.press : 0;
+    if (press > 0.35) this.plan('press');
+    const hurry = (1 - press * 0.45) * (1 - this.raging * 0.3);
+    this.setFoe('idle', (this.foeDef.pause / this.opt.difficulty) * tired * hurry * (0.6 + this.rand() * 0.8));
   }
 
-  update(dt: number, body: BodyState) {
+  /** Cada plan se anuncia como mucho una vez cada 15 segundos. */
+  private plan(p: Plan) {
+    if (this.fought - (this.planAt[p] ?? -99) < 15) return;
+    this.planAt[p] = this.fought;
+    this.emit({ e: 'plan', plan: p });
+  }
+  private get hurtFoe() { return this.foeHealth < this.foeDef.health * 0.35; }
+  private get raging() { return this.hurtFoe ? this.foeDef.style.fury : 0; }
+
+  /** Elige combinación: cuanto mejor te lee, más busca lo que llevas descubierto. */
+  private choose(): Attack[] {
+    const { read } = this.foeDef.style;
+    const { high, low, crouch } = this.habit;
+    const open = (a: Attack) => {
+      const kind = attackKind(a);
+      if (kind === 'body' || kind === 'front') return high;
+      return kind === 'upper' ? Math.max(crouch * 1.5, 1 - high) : Math.max(0, 1 - high - crouch * 0.5);
+    };
+    const value = this.combos.map((c) => 1 + read * 8 * (c.reduce((s, a) => s + open(a), 0) / c.length));
+    let r = this.rand() * value.reduce((a, b) => a + b, 0);
+    const pick = this.combos[Math.max(0, value.findIndex((v) => (r -= v) < 0))];
+    const first = attackKind(pick[0]);
+    if (read >= 0.4) {
+      if ((first === 'body' || first === 'front') && high > 0.6) this.plan('body');
+      else if (first === 'upper' && crouch > 0.35) this.plan('upper');
+      else if (first !== 'body' && first !== 'front' && low > 0.5) this.plan('head');
+    }
+    return [...pick];
+  }
+
+  /** `world`: la postura del jugador, si la ve una cámara. */
+  update(dt: number, body: BodyState, world?: Float32Array) {
     this.timer -= dt;
     this.stamina = clamp(this.stamina + dt * (this.phase === 'fight' ? (body.guard === 'high' ? 6 : 10) : 18), 0, 100);
     this.foeStamina = clamp(this.foeStamina + dt * 8, 0, 100);
@@ -131,7 +174,8 @@ export class Match {
         break;
       case 'fight':
         this.clock -= dt;
-        this.updateFoe(dt, body);
+        this.watch(dt, body);
+        this.updateFoe(dt, body, world);
         if (this.phase === 'fight' && this.clock <= 0) this.endRound();
         break;
       case 'rest':
@@ -152,11 +196,21 @@ export class Match {
     }
   }
 
+  private watch(dt: number, body: BodyState) {
+    this.fought += dt;
+    const k = 1 - Math.exp(-dt / 4);
+    const { habit } = this;
+    habit.high += ((body.guard === 'high' ? 1 : 0) - habit.high) * k;
+    habit.low += ((body.guard === 'low' ? 1 : 0) - habit.low) * k;
+    habit.crouch += ((body.crouch > LOW ? 1 : 0) - habit.crouch) * k;
+    if (this.raging > 0.25) this.plan('fury');
+  }
+
   skipRest() {
     if (this.phase === 'rest') this.timer = Math.min(this.timer, 0.01);
   }
 
-  private updateFoe(dt: number, body: BodyState) {
+  private updateFoe(dt: number, body: BodyState, world?: Float32Array) {
     this.foeTimer -= dt;
     this.foeT = clamp(1 - this.foeTimer / this.foeSpan);
     // Balanceo del rival; al esquivar se desplaza de verdad y los golpes rectos fallan.
@@ -164,14 +218,25 @@ export class Match {
     const target = this.foe === 'dodge' ? this.dodgeSide * 0.95 : this.foe === 'stunned' ? 0 : sway;
     this.foeX += (target - this.foeX) * (1 - Math.exp(-dt / 0.07));
 
-    if (this.foe === 'strike' && !this.struck && this.foeT > 0.55) {
+    // La cámara te ve con algo de retraso: hasta que el golpe acaba de pasar aún vale la defensa.
+    if (this.foe === 'strike' && !this.struck && this.foeT > 0.55 && (this.foeT > 0.97 || defended(this.attack!, body, world))) {
       this.struck = true;
-      this.resolveAttack(body);
+      this.resolveAttack(body, world);
       if (this.phase !== 'fight') return;
     }
     if (this.foeTimer > 0) return;
     switch (this.foe) {
       case 'telegraph':
+        if (!this.feinted && this.rand() < this.foeDef.style.feint) {
+          const other = this.combos[Math.floor(this.rand() * this.combos.length)][0];
+          if (other !== this.attack) {
+            this.feinted = true;
+            this.plan('feint');
+            this.sequence.unshift(other);
+            this.startAttack(0.75);
+            break;
+          }
+        }
         this.setFoe('strike', STRIKE_SECONDS);
         break;
       case 'strike':
@@ -179,8 +244,8 @@ export class Match {
         else this.setFoe('recover', 0.55 / this.opt.difficulty);
         break;
       case 'idle': {
-        const { combos } = this;
-        this.sequence = [...combos[Math.floor(this.rand() * combos.length)]];
+        this.feinted = false;
+        this.sequence = this.choose();
         this.startAttack(1);
         break;
       }
@@ -194,13 +259,13 @@ export class Match {
   private startAttack(speed: number) {
     this.attack = this.sequence.shift()!;
     this.foeStamina = Math.max(0, this.foeStamina - 7);
-    this.setFoe('telegraph', (this.foeDef.telegraph * speed) / this.opt.difficulty);
+    this.setFoe('telegraph', (this.foeDef.telegraph * speed * (1 - this.raging * 0.12)) / this.opt.difficulty);
     this.emit({ e: 'telegraph', attack: this.attack });
   }
 
-  private resolveAttack(body: BodyState) {
+  private resolveAttack(body: BodyState, world?: Float32Array) {
     const a = this.attack!;
-    const how = defended(a, body);
+    const how = defended(a, body, world);
     if (how === 'evade') {
       this.score += 60;
       this.emit({ e: 'evaded' });
@@ -214,11 +279,15 @@ export class Match {
       dmg *= 0.12;
       this.stamina = Math.max(0, this.stamina - 6);
       this.score += 25;
-      this.emit({ e: 'guarded' });
+      // Con las dos manos arriba para la del lado por el que llega.
+      this.emit({ e: 'guarded', attack: a, hand: (world && cover(a, world)) ?? (attackSide(a) === 'L' ? 'R' : 'L') });
     } else {
+      // Cubierto a la altura que no era: algo para.
+      const half = body.guard !== 'none';
+      if (half) dmg *= 0.5;
       this.combo = 0;
       this.hurts++;
-      this.emit({ e: 'hurt', damage: dmg, attack: a });
+      this.emit({ e: 'hurt', damage: dmg, attack: a, half });
     }
     this.health = Math.max(0, this.health - dmg);
     this.roundDamage.foe += dmg;
@@ -249,7 +318,7 @@ export class Match {
     const same = this.recent.length === 4 && this.recent.every((t) => t === type) ? 1.7 : 1;
     if (this.foe === 'idle') {
       const r = this.rand();
-      const k = same * this.opt.difficulty * (this.foeStamina < 25 ? 0.5 : 1);
+      const k = same * this.opt.difficulty * (this.foeStamina < 25 ? 0.5 : 1) * (this.hurtFoe ? 1.3 - this.raging * 0.9 : 1);
       if (r < this.foeDef.dodge * k) {
         this.dodgeSide = this.rand() < 0.5 ? -1 : 1;
         this.setFoe('dodge', 0.45);
@@ -261,6 +330,7 @@ export class Match {
     if (Math.abs(this.foeX - aim) > WIDTH[type]) {
       this.combo = 0;
       this.emit({ e: 'whiff' });
+      this.answer();
       return;
     }
     // Agachado se pega al cuerpo: entra por debajo de la guardia y le quita el aire.
@@ -272,6 +342,7 @@ export class Match {
       if (this.phase !== 'fight') return;
       this.emit({ e: 'blocked' });
       if (this.foeStamina <= 0) this.setFoe('stunned', 1.6); // guardia rota
+      else this.answer();
       return;
     }
     const counter = this.foe === 'recover' || this.foe === 'stunned' || (this.foe === 'telegraph' && this.foeT < 0.75);
@@ -289,6 +360,14 @@ export class Match {
       this.setFoe('stunned', 0.7);
     }
     this.damageFoe(dmg);
+  }
+
+  /** Contragolpe: si te ha parado o esquivado, puede salir pegando. */
+  private answer() {
+    if ((this.foe !== 'block' && this.foe !== 'dodge') || this.foeStamina < 20 || this.rand() > this.foeDef.style.counter * 0.6) return;
+    this.feinted = true;
+    this.sequence = this.choose().slice(0, 1);
+    this.startAttack(0.85);
   }
 
   /** Rodillas y pasos también cuentan para levantarse. */

@@ -295,3 +295,63 @@ describe.each([20, 30, 60])('Onda Khame a %i fps', (fps) => {
     expect(rig.moves.filter((m) => m.k === 'jack' || m.k === 'wave')).toHaveLength(0);
   });
 });
+
+/** Un móvil que además dibuja el juego: pocas lecturas, irregulares, y el fondo medido a la baja. */
+describe('con las lecturas de un móvil justo', () => {
+  const player = (seed: number, fps: number) => {
+    const rand = rng(seed);
+    const anim = new BodyAnimator();
+    let t = 1000;
+    const gauss = () => (rand() + rand() + rand() + rand() - 2) * 1.2;
+    const frame = (): PoseFrame => {
+      const dt = (1 / fps) * (1 + (rand() * 2 - 1) * 0.35);
+      for (let i = 0; i < 6; i++) anim.update(dt / 6);
+      t += dt * 1000;
+      const world = anim.world.slice();
+      const image = projectToImage(world, anim.state, 0.75);
+      for (let i = 0; i < 33; i++) {
+        world[i * 4 + 2] *= 0.65;
+        for (let c = 0; c < 3; c++) world[i * 4 + c] += gauss() * 0.01 * (c === 2 ? 2 : 1);
+      }
+      return { t, world, image, aspect: 0.75 };
+    };
+    const cal = new Calibrator();
+    let result: Calibration | undefined;
+    for (let i = 0; i < 200 && !result; i++) result = cal.update(frame()).result;
+    return { anim, frame, rand, rec: new Recognizer(result!), now: () => t };
+  };
+
+  it.each([[20, 0.92], [17, 0.86], [13, 0.78]])('a %i lecturas por segundo salen casi todos los golpes', (fps, least) => {
+    let thrown = 0, right = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const p = player(seed, fps);
+      for (let i = 0; i < 16; i++) {
+        const [hand, type] = ALL[Math.floor(p.rand() * ALL.length)];
+        p.anim.punch(hand, type);
+        thrown++;
+        let got: Move | undefined;
+        for (const end = p.now() + 600; p.now() < end;) got = p.rec.update(p.frame()).find((m) => m.k === 'punch') ?? got;
+        if (got?.k === 'punch' && got.hand === hand && got.type === type) right++;
+      }
+    }
+    expect(right / thrown).toBeGreaterThan(least);
+  });
+
+  it('la guardia aguanta aunque los guantes se tapen, sin inventar golpes, y cae al bajar los brazos', () => {
+    let held = 0, frames = 0, punches = 0;
+    const p = player(3, 15);
+    for (let i = 0; i < 15; i++) p.rec.update(p.frame());
+    for (let i = 0; i < 300; i++) {
+      const f = p.frame();
+      if (p.rand() < 0.25) f.world[(p.rand() < 0.5 ? 15 : 16) * 4 + 3] = 0.2;
+      punches += p.rec.update(f).filter((m) => m.k === 'punch').length;
+      frames++;
+      if (p.rec.body.guard === 'high') held++;
+    }
+    expect(held / frames).toBeGreaterThan(0.97);
+    expect(punches).toBe(0);
+    p.anim.target.guard = 'none';
+    for (let i = 0; i < 15; i++) p.rec.update(p.frame());
+    expect(p.rec.body.guard).toBe('none');
+  });
+});

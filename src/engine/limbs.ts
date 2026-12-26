@@ -54,7 +54,15 @@ const STROKES: Record<StrokeId, Stroke> = {
   wave: { via: V(0.12, -0.36, -0.4), hit: V(0.085, -0.17, -0.74), carry: V(0, 0, 0), time: 0.7, pole: V(1, -0.7, 0), palm: V(0, 0.1, -1), point: V(0.12, 1, -0.45), turn: 0.08 },
 };
 
-const SHOULDER = V(0.2, -0.34, -0.2);
+/** Cómo ha sido el golpe de verdad: fuerza 0..1, brazo estirado 0..1 y altura del puño sobre el hombro, en brazos. */
+export interface Blow { power?: number; reach?: number; up?: number; /** Dónde está el rival, en los ejes de la cámara. */ at?: THREE.Vector3 }
+/** Altura a la que se dan los golpes a la cara: por debajo, van al cuerpo. */
+export const FACE_UP: Record<PunchType, number> = { jab: 0.1, cross: 0.1, hook: 0.1, uppercut: 0 };
+/** Cuánto baja (o sube) un golpe respecto al normal. El uppercut se reconoce a mitad de subida: su altura aún no dice nada. */
+export const slope = (type: PunchType, up?: number) =>
+  up === undefined || type === 'uppercut' ? 0 : Math.max(-0.7, Math.min(0.3, up - FACE_UP[type]));
+
+const SHOULDER = V(0.2, -0.34, -0.26);
 const GUARD_PALM = V(-1, -0.1, 0.55);
 const DOWN_PALM = V(-0.15, -1, 0.1);
 const REST_POLE = V(0.45, -1, 0.15);
@@ -69,9 +77,15 @@ export class ArmPose {
   /** 0..1: cuánto manda ahora el golpe sobre la pose real. */
   weight = 0;
   private live = V(0, 0, 0);
+  /** Hombro respecto a los ojos, y su sitio de reposo: girar o inclinarse mueve las manos con él. */
+  private rest = V(0, 0, 0);
+  private sway = V(0, 0, 0);
+  private middle = 0;
   private pole = REST_POLE.clone();
   private palm = GUARD_PALM.clone();
   private stroke: Stroke | null = null;
+  private wave = false;
+  private hitBack = 0;
   private t = 0;
   /** Dónde estaba la mano al reconocerse el golpe: de ahí sale, sin saltos. */
   private from = V(0, 0, 0);
@@ -84,8 +98,32 @@ export class ArmPose {
     this.s = hand === 'L' ? -1 : 1;
   }
 
-  strike(id: StrokeId) {
-    this.stroke = STROKES[id];
+  /** Un golpe del rival en este guante: lo empuja hacia la cara. */
+  knock(power: number) {
+    this.hitBack = power;
+  }
+
+  strike(id: StrokeId, { power = 0.6, reach = 1, up, at }: Blow = {}) {
+    const base = STROKES[id];
+    this.stroke = base;
+    if (id !== 'wave') {
+      const drop = slope(id, up) * 0.5;
+      const straight = id === 'jab' || id === 'cross';
+      // Fuerte: más rápido, con más hombro y más recorrido. Flojo o corto: se ve flojo o corto.
+      const hit = base.hit.clone();
+      if (at && at.z < -0.3) {
+        // El puño va a donde está el rival, dentro de lo que da el brazo.
+        const k = hit.z / at.z;
+        hit.x += Math.max(-0.2, Math.min(0.2, this.s * at.x * k + (id === 'hook' ? 0.05 : 0.02) - hit.x));
+        hit.y += Math.max(-0.3, Math.min(0.2, at.y * k - hit.y));
+      }
+      hit.y += drop;
+      if (straight) hit.z *= 0.72 + 0.28 * clamp01((reach - 0.55) / 0.35);
+      const via = base.via.clone();
+      via.y += (hit.y - base.hit.y) * 0.7;
+      this.stroke = { ...base, hit, via, carry: base.carry.clone().multiplyScalar(0.4 + power), time: base.time * (1.2 - 0.35 * power), turn: base.turn * (0.6 + 0.7 * power) };
+    }
+    this.wave = id === 'wave';
     this.t = 0;
     this.from.copy(this.wrist);
     this.from.x *= this.s;
@@ -104,6 +142,16 @@ export class ArmPose {
     wr.multiplyScalar(size);
     const k = this.started ? 1 - Math.exp(-dt / 0.03) : 1;
     live.lerp(wr, k);
+    // La profundidad solo sirve para el giro: se compara un hombro con el otro.
+    const eyes = (c: number) => (world[LM.earL * 4 + c] + world[LM.earR * 4 + c]) / 2;
+    const off = q.set(root.x + eyes(0), root.y + eyes(1), (root.z - world[(LM.shoulderR - o) * 4 + 2]) / 2);
+    if (!this.started) this.rest.set(off.x, off.y, 0);
+    off.sub(this.rest);
+    if (off.length() < 0.12) this.rest.addScaledVector(q.set(off.x, off.y, 0), 1 - Math.exp(-dt / 6));
+    this.sway.lerp(a.set(root.x + eyes(0) - this.rest.x, root.y + eyes(1) - this.rest.y, (root.z - world[(LM.shoulderR - o) * 4 + 2]) * 0.5).multiplyScalar(size * 0.8).clampLength(0, 0.16), this.started ? 1 - Math.exp(-dt / 0.05) : 1);
+    // Al girar, la guardia entera se va a un lado: el centro entre las manos va con ella.
+    const both = Math.max(-0.14, Math.min(0.14, (world[LM.shoulderR * 4 + 2] - world[LM.shoulderL * 4 + 2]) * 0.55 * size));
+    this.middle += (both - this.middle) * (this.started ? 1 - Math.exp(-dt / 0.05) : 1);
     // El codo real manda, con un poco de postura natural para que el ruido no lo voltee.
     el.normalize();
     el.x *= s;
@@ -116,19 +164,24 @@ export class ArmPose {
       this.t += dt / stroke.time;
       if (this.t >= 1) this.stroke = null;
       else {
-        w = ramp(this.t, 0, 0.12) * (1 - ramp(this.t, 0.52, 1));
+        w = ramp(this.t, 0, 0.135) * (1 - ramp(this.t, 0.52, 1));
         p = clamp01(this.t / 0.34);
         turn = stroke.turn * w;
       }
     }
     this.weight = w;
 
-    shoulder.set(s * (SHOULDER.x - turn * 0.5), SHOULDER.y + turn * 0.35, SHOULDER.z - turn + lead * 0.5);
+    const { sway } = this;
+    const back = sway.z + Math.max(0, lead * 0.5 - Math.max(0, sway.z));
+    shoulder.set(s * (SHOULDER.x - turn * 0.5) + sway.x, SHOULDER.y + turn * 0.35 + sway.y, SHOULDER.z + back + (Math.min(back, -turn) - back) * w);
     wrist.copy(shoulder).add(live);
-    // Nunca pegado a la lente ni cruzado por delante de la otra mano.
-    wrist.z = Math.min(wrist.z, -0.46);
-    wrist.x = s * (Math.max(0.13, wrist.x * s) + away * 0.24);
+    // Nunca pegado a la lente. Recogido no se cruza con la otra mano; al estirarse, sí.
+    wrist.z = Math.min(wrist.z, -0.41);
+    wrist.x = this.middle + s * (Math.max(0.13 - 0.22 * ramp(-wrist.z, 0.56, 0.74), (wrist.x - this.middle) * s) + away * 0.24);
     wrist.y -= away * 0.06;
+    this.hitBack *= Math.exp(-dt / 0.09);
+    wrist.z += this.hitBack * 0.09;
+    wrist.y += this.hitBack * 0.03;
     const dirPole = b.copy(pole);
     if (stroke && w) {
       // Curva desde la mano hasta el impacto. Si el brazo ya venía cerca, el arco se queda corto y no se repite el golpe.
@@ -159,7 +212,7 @@ export class ArmPose {
     if (stroke && w) {
       const point = u.copy(stroke.point);
       point.x *= s;
-      fore.lerp(point.normalize(), w * (stroke === STROKES.wave ? 0.75 : 0.35)).normalize();
+      fore.lerp(point.normalize(), w * (this.wave ? 0.75 : 0.35)).normalize();
     }
     aim(this.glove, fore, palm);
     aim(this.upper, b.subVectors(elbow, shoulder).normalize(), palm);

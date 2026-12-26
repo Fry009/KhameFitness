@@ -49,9 +49,12 @@ public final class LocalServer implements Closeable {
         void handle(Conn conn, Map<String, String> headers, byte[] head) throws IOException;
     }
     public interface Info { String json(); }
+    public interface Detector { /** null si este aparato no puede. */ byte[] detect(byte[] rgba, int width, int height); }
 
     /** Cámara nativa en /camera; solo para el propio aparato. */
     public volatile WebSocketHandler camera;
+    /** Detección del cuerpo en /pose; solo para el propio aparato. */
+    public volatile Detector body;
     /** Sirve también el juego a la red de casa, no solo el canal de datos. */
     public volatile boolean shared;
     /** Página que ve quien entra por «/» desde la red. */
@@ -125,6 +128,15 @@ public final class LocalServer implements Closeable {
         if (path.equals("/ws")) {
             ws.handle(c, headers, head);
             return false;
+        }
+        if (path.equals("/pose") && request[0].equals("POST") && c.local && body != null) {
+            int size = Integer.parseInt(headers.getOrDefault("content-length", "0"));
+            if (size < 0 || size > 4_000_000) return false;
+            byte[] image = new byte[size];
+            new java.io.DataInputStream(c.in).readFully(image);
+            byte[] pose = body.detect(image, Integer.parseInt(headers.getOrDefault("x-width", "0")), Integer.parseInt(headers.getOrDefault("x-height", "0")));
+            respond(c, pose == null ? 503 : 200, "application/x-pose", pose == null ? new byte[0] : pose, false);
+            return true;
         }
         // Desde la red solo se acepta el canal del juego; los archivos son para el propio aparato.
         if (!(c.local || shared) || !request[0].equals("GET")) {

@@ -51,6 +51,23 @@ for name, tilt, y in (('sonrisa', 0.012, 0.345), ('serio', -0.006, 0.334), ('fie
         s.tube([face(x, 0.134 - abs(x) * 0.16, 0.013) for x in (-0.036, 0, 0.036)], 0.008, white, 8)
     s.make(f'face_{name}', col, 60, head)
 
+# Al recibir: cejas arrugadas y dientes apretados.
+s = Shape()
+for k in (-1, 1):
+    s.tube([face(k * x, 0.33 + dy, 0.006) for x, dy in ((0.03, 0.012), (0.075, -0.006), (0.12, -0.012))], [0.012, 0.014, 0.008], hair, 10)
+top = [face(-0.056 + 0.112 * i / 14, 0.15 + 0.012 * math.sin(math.pi * i / 14), 0.004) for i in range(15)]
+low = [face(-0.056 + 0.112 * i / 14, 0.15 - 0.03 * math.sin(math.pi * i / 14) ** 0.6, 0.004) for i in range(15)]
+s.rings([top, low], white, close=False)
+s.tube(top + low[::-1] + top[:1], 0.0055, dark, 8, caps=False)
+s.tube([a.lerp(b, 0.5) + Vector((0, 0, 0.001)) for a, b in zip(top, low)], 0.0022, dark, 6)
+s.make('face_dolor', col, 60, head)
+
+# Párpados: bajan desde arriba (rig.ts los escala); cerrados tapan el ojo entero.
+s = Shape()
+for k in (-1, 1):
+    s.ball(face(k * 0.081, 0.261, -0.012), (0.047, 0.062, 0.037), skin, 22, 14)
+s.make('lids', col, 60, head)
+
 # Pelo: volúmenes fundidos en una sola masa suave, no bolas sueltas.
 back = Matrix.Rotation(-0.42, 3, 'X')
 
@@ -144,41 +161,99 @@ s = Shape()
 s.torus((0, 0.338, -0.004), 0.2, 0.017, accent, s=(1.03, 1.7, 0.97), rot=Matrix.Rotation(-0.1, 3, 'X'))
 s.make('extra_cinta', col, parent=head)
 
-# Tronco: de cadera (0) a hombros (0.42), con cuello, cinturón y hebilla.
+# Tronco: de la cintura a los hombros (0.42). La cadera va aparte (pelvis) para que el cuerpo gire por la cintura.
+def bump(x, y, cx, cy, rx, ry):
+    return math.exp(-((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2)
+
+
+def trunk(s, rows, m, form, seg=44, square=0.86):
+    """Volumen con ancho, fondo delante y fondo detrás a cada altura; `form` añade el relieve."""
+    out = []
+    for y, w, front, back in rows:
+        ring = []
+        for j in range(seg):
+            a = TAU * j / seg
+            c, k = math.cos(a), math.sin(a)
+            x = w * math.copysign(abs(c) ** square, c)
+            z = (front if k > 0 else back) * math.copysign(abs(k) ** square, k)
+            ring.append((x, y, z + form(x, y, k)))
+        out.append(ring)
+    return s.rings(out, m)
+
+
+def chest(x, y, k):
+    if k > 0:  # pectorales, surco central y algo de vientre
+        return k * (0.017 * (bump(x, y, 0.075, 0.305, 0.062, 0.062) + bump(x, y, -0.075, 0.305, 0.062, 0.062)) - 0.006 * bump(x, y, 0, 0.3, 0.016, 0.08) + 0.007 * bump(x, y, 0, 0.14, 0.07, 0.06))
+    # omóplatos y línea de la espalda
+    return k * (0.013 * (bump(x, y, 0.085, 0.315, 0.06, 0.07) + bump(x, y, -0.085, 0.315, 0.06, 0.07)) - 0.009 * bump(x, y, 0, 0.25, 0.018, 0.14))
+
+
 s = Shape()
-B = (1.08, 1, 0.8)
-s.lathe([(0.15, 0.04), (0.151, 0.1), (0.153, 0.17), (0.164, 0.25), (0.172, 0.32), (0.166, 0.375), (0.138, 0.415), (0.095, 0.438), (0.07, 0.443)], shirt, s=B, seg=32)
-s.torus((0, 0.44, 0), 0.07, 0.013, white, s=(1.08, 1, 0.92), seg=28)
-s.lathe([(0, -0.115), (0.07, -0.11), (0.13, -0.075), (0.157, -0.02), (0.16, 0.05), (0.155, 0.075)], shorts, s=B, seg=32)
-s.torus((0, 0.07, 0), 0.153, 0.017, accent, s=(1.08, 1.5, 0.82), seg=36)
-s.ball((0, 0.07, 0.137), (0.042, 0.032, 0.014), accent, 20, 10)
+trunk(s, [(0.035, 0.146, 0.112, 0.108), (0.075, 0.149, 0.116, 0.108), (0.12, 0.15, 0.118, 0.107), (0.17, 0.156, 0.119, 0.111), (0.215, 0.166, 0.121, 0.118),
+          (0.255, 0.177, 0.124, 0.125), (0.29, 0.184, 0.126, 0.129), (0.325, 0.185, 0.123, 0.128), (0.355, 0.179, 0.115, 0.121), (0.382, 0.164, 0.102, 0.109),
+          (0.405, 0.139, 0.088, 0.096), (0.424, 0.108, 0.077, 0.084), (0.44, 0.079, 0.069, 0.072)], shirt, chest)
+s.torus((0, 0.44, 0), 0.07, 0.012, white, s=(1.08, 1, 0.95), seg=32)
 s.make('torso', col, 60)
 
+s = Shape()
+trunk(s, [(-0.118, 0.03, 0.03, 0.03), (-0.112, 0.085, 0.065, 0.07), (-0.085, 0.142, 0.1, 0.108), (-0.045, 0.166, 0.118, 0.13), (0.0, 0.167, 0.121, 0.131), (0.04, 0.16, 0.119, 0.122), (0.085, 0.153, 0.119, 0.113)],
+      shorts, lambda x, y, k: k * 0.012 * (bump(x, y, 0.07, -0.02, 0.055, 0.05) + bump(x, y, -0.07, -0.02, 0.055, 0.05)) if k < 0 else 0)
+s.rings([[(0, -0.121, 0)], [(math.cos(TAU * j / 44) * 0.03, -0.118, math.sin(TAU * j / 44) * 0.03) for j in range(44)]], shorts)
+# Cinturilla elástica con hebilla y cordón.
+band = [(0.05, 0.161, 0.124, 0.123), (0.056, 0.167, 0.129, 0.128), (0.088, 0.164, 0.128, 0.125), (0.094, 0.157, 0.122, 0.119)]
+trunk(s, band, accent, lambda x, y, k: 0)
+s.ball((0, 0.072, 0.127), (0.04, 0.026, 0.012), white, 20, 10)
+s.ball((0, 0.072, 0.133), (0.03, 0.018, 0.011), accent, 20, 10)
+for k in (-1, 1):
+    s.tube([(k * 0.008, 0.05, 0.128), (k * 0.014, 0.025, 0.132), (k * 0.017, -0.004, 0.131)], [0.0045, 0.0045, 0.006], white, 8)
+s.make('pelvis', col, 60)
 
-def limb(ln, r0, r1, bulge=1.0):
+
+def limb(ln, r0, r1):
+    """Hueso forrado, con las dos puntas redondas para que la articulación cierre al doblar."""
     p = [(0, -r0 * 0.95), (r0 * 0.5, -r0 * 0.8), (r0 * 0.87, -r0 * 0.45), (r0, 0)]
-    for i in range(1, 5):
-        t = i / 5
-        p.append(((r0 + (r1 - r0) * t) * (1 + (bulge - 1) * math.sin(math.pi * t)), ln * t))
+    p += [(r0 + (r1 - r0) * i / 11, ln * i / 11) for i in range(1, 11)]
     return p + [(r1, ln), (r1 * 0.87, ln + r1 * 0.45), (r1 * 0.5, ln + r1 * 0.8), (0, ln + r1 * 0.95)]
 
 
+def muscle(s, prof, m, *forms, seg=24):
+    """Torno con músculos: cada uno es (altura, largo, ángulo, apertura, grosor). Ángulo 0 = +Z, hacia donde dobla el brazo."""
+    rows = []
+    for r, y in prof:
+        if r < 1e-5:
+            rows.append([(0, y, 0)])
+            continue
+        ring = []
+        for j in range(seg):
+            a = TAU * j / seg
+            q = r
+            for cy, ly, ca, la, g in forms:
+                d = (a - ca + math.pi) % TAU - math.pi
+                q += g * math.exp(-((y - cy) / ly) ** 2 - (d / la) ** 2)
+            ring.append((math.sin(a) * q, y, math.cos(a) * q))
+        rows.append(ring)
+    return s.rings(rows, m)
+
+
+# Mangas y perneras son un poco más anchas que el músculo: la piel no las atraviesa.
 s = Shape()
-s.lathe(limb(0.2, 0.058, 0.05), skin, seg=18)
-s.lathe([(0, -0.078), (0.05, -0.06), (0.073, -0.02), (0.079, 0.03), (0.077, 0.098), (0.071, 0.105), (0.055, 0.1)], shirt, seg=20)
+muscle(s, limb(0.2, 0.056, 0.047), skin, (0.105, 0.045, 0, 0.95, 0.012), (0.095, 0.05, math.pi, 1.0, 0.008))  # bíceps y tríceps
+s.lathe([(0, -0.08), (0.05, -0.064), (0.075, -0.024), (0.082, 0.02), (0.08, 0.06), (0.076, 0.094), (0.078, 0.099), (0.076, 0.105), (0.055, 0.1)], shirt, seg=24)
+s.torus((0, 0.097, 0), 0.0765, 0.005, white, seg=28, sec=8)
 s.make('upperArm', col, 60)
 s = Shape()
-s.lathe(limb(0.19, 0.05, 0.044, 1.08), skin, seg=18)
+muscle(s, limb(0.19, 0.049, 0.039), skin, (0.055, 0.045, 0, 1.3, 0.011), (0.06, 0.05, math.pi, 1.2, 0.007))
 s.make('foreArm', col, 60)
-s = Shape()  # la pernera acaba más abajo que el pantalón anterior: la piel ya no la atraviesa
-s.lathe(limb(0.28, 0.07, 0.056), skin, seg=18)
-s.lathe([(0, -0.085), (0.06, -0.07), (0.092, -0.02), (0.1, 0.05), (0.106, 0.19), (0.104, 0.2), (0.09, 0.2), (0.075, 0.18)], shorts, seg=22)
-s.torus((0, 0.186, 0), 0.1045, 0.006, white, seg=24, sec=8)
+s = Shape()
+muscle(s, limb(0.28, 0.074, 0.055), skin, (0.18, 0.075, 0, 1.0, 0.009), (0.17, 0.08, math.pi, 0.9, 0.008))
+s.lathe([(0, -0.088), (0.06, -0.072), (0.092, -0.024), (0.101, 0.04), (0.108, 0.13), (0.114, 0.195), (0.112, 0.204), (0.098, 0.204), (0.08, 0.18)], shorts, seg=26)
+s.torus((0, 0.19, 0), 0.1125, 0.006, white, seg=28, sec=8)
 s.make('thigh', col, 60)
 s = Shape()
-s.lathe(limb(0.28, 0.056, 0.046, 1.1), skin, seg=18)
-s.lathe([(0.058, 0.15), (0.064, 0.155), (0.065, 0.175), (0.06, 0.185), (0.058, 0.28)], white, seg=20)
-s.torus((0, 0.167, 0), 0.062, 0.007, accent, seg=24, sec=8)
+muscle(s, limb(0.28, 0.054, 0.041), skin, (0.09, 0.055, math.pi, 0.95, 0.02), (0.0, 0.032, 0, 0.7, 0.009))  # gemelo y rótula
+s.lathe([(0.048, 0.168), (0.057, 0.172), (0.06, 0.18), (0.058, 0.192), (0.052, 0.2), (0.053, 0.28)], white, seg=24)
+for i, y in enumerate((0.178, 0.194)):
+    s.torus((0, y, 0), 0.0585 - i * 0.003, 0.0045, accent, seg=28, sec=8)
 s.make('shin', col, 60)
 
 # Guante: muñeca en el origen, puño hacia +Y, nudillos redondos y pulgar fundido.
@@ -191,7 +266,28 @@ g = melt(s.make('glove', col), 0.009, 8, 0.22)
 s = Shape()
 s.lathe([(0, -0.03), (0.05, -0.032), (0.056, -0.045), (0.068, -0.045), (0.074, -0.035), (0.074, 0.028), (0.068, 0.04), (0.05, 0.04)], white, seg=24)
 s.torus((0, -0.004, 0), 0.0745, 0.007, accent, s=(1, 1.4, 1), seg=28, sec=8)
+s.box((0, -0.004, -0.074), (0.062, 0.05, 0.014), accent, 0.006)  # cierre de la correa
 s.make('glove_cuff', col, 50, g)
+
+
+def skin_of(o, d, out, c=(0, 0.115, 0)):
+    """Punto de la superficie de `o` en la dirección `d` desde `c`, separado `out`."""
+    d = Vector(d).normalized()
+    p = Vector(c) + d * 0.4
+    ok, hit, n, _ = o.ray_cast((p.x, -p.z, p.y), (-d.x, d.z, -d.y))
+    assert ok, d
+    hit += n * out
+    return Vector((hit.x, hit.z, -hit.y))
+
+
+bpy.context.view_layer.update()
+s = Shape()  # ribetes: herradura en el dorso, costura de los nudillos y parche redondo
+s.tube([skin_of(g, (math.cos(a) * 0.62, math.sin(a) * 0.95 + 0.05, -0.55), 0.0005) for a in [-0.75 + i * (math.pi + 1.5) / 30 for i in range(31)]], 0.0042, white, 8)
+s.tube([skin_of(g, (math.sin(a), 0.95, 0.62 - 0.25 * math.cos(a)), 0) for a in [-0.8 + i * 1.6 / 16 for i in range(17)]], 0.003, white, 6)
+hub = skin_of(g, (0, 0.02, -1), 0)
+s.ball(hub, (0.034, 0.034, 0.007), white, 24, 8)
+s.ball(hub + Vector((0, 0, -0.004)), (0.024, 0.024, 0.007), accent, 24, 8)
+s.make('glove_trim', col, 60, g)
 
 # Zapatilla: tobillo en el origen, punta hacia +Z.
 s = Shape()

@@ -62,6 +62,7 @@ public final class MainActivity extends GameActivity {
     /** Servidor para la tele sin app; solo existe mientras se juega así. */
     private LocalServer screen;
     private LgTv lg;
+    private BodyDetector detector;
     /** Sin esta clave, otra app del móvil podría pedir la imagen al servidor local sin permiso de cámara. */
     private final String cameraKey = UUID.randomUUID().toString();
     private volatile CountDownLatch cameraAnswer;
@@ -79,6 +80,8 @@ public final class MainActivity extends GameActivity {
         wide = new WideCamera(this);
         lg = new LgTv(getSharedPreferences("teles", MODE_PRIVATE));
         server.camera = this::streamWide;
+        detector = new BodyDetector(getApplicationContext());
+        server.body = (rgba, w, h) -> detector.ready() ? detector.detect(rgba, w, h) : null;
         openGame(server.port(), "/movil");
     }
 
@@ -379,6 +382,7 @@ public final class MainActivity extends GameActivity {
     @Override protected void onDestroy() {
         stopSharing();
         if (server != null) server.close();
+        if (detector != null) new Thread(detector::close, "detector").start();
         super.onDestroy();
     }
 }

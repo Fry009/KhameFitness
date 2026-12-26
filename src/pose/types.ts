@@ -5,9 +5,9 @@ export type KickType = 'front' | 'round';
 export type Guard = 'none' | 'low' | 'high';
 export type FormHint = 'squat-bend' | 'squat-shallow' | 'guard-drop' | 'short-punch';
 
-/** Movimientos discretos. Izquierda/derecha son siempre las del jugador. */
+/** Movimientos discretos. Izquierda/derecha son siempre las del jugador. `up`: altura del puño sobre su hombro, en brazos. */
 export type Move =
-  | { k: 'punch'; hand: Hand; type: PunchType; speed: number; power: number; reach: number }
+  | { k: 'punch'; hand: Hand; type: PunchType; speed: number; power: number; reach: number; up?: number }
   | { k: 'kick'; side: Hand; type: KickType; speed: number; power: number }
   | { k: 'dodge'; dir: -1 | 1 }
   | { k: 'squat'; depth: number }

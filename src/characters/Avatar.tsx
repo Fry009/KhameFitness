@@ -23,6 +23,7 @@ interface Props {
 }
 
 const idle = new BodyAnimator();
+idle.target.stance = 0.7;
 
 export function Avatar({ look, animator, position, rotation = 0, scale = 1, ghost, shadow, rigRef, onFrame }: Props) {
   const template = useFighter();
@@ -40,7 +41,7 @@ export function Avatar({ look, animator, position, rotation = 0, scale = 1, ghos
   useEffect(() => {
     if (animator) return;
     return input.onMove((m) => {
-      if (m.k === 'punch') rig.strike(m.hand, m.type);
+      if (m.k === 'punch') rig.strike(m.hand, m.type, m);
       else if (m.k === 'kick') rig.kick(m.side, m.type);
     });
   }, [rig, animator]);

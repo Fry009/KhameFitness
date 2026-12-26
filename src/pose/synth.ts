@@ -33,11 +33,13 @@ export interface SynthState {
   wave: number | null;
   /** Desplazamiento extra de la muñeca al correr. */
   swing: number;
+  /** 0..1, postura de boxeador: pie y hombro izquierdos delante. */
+  stance: number;
 }
 
 export const restState = (): SynthState => ({
   x: 0, lean: 0, crouch: 0, bend: 0, twist: 0, kneeL: 0, kneeR: 0, guard: 'high',
-  armsUp: 0, armsOut: 0, punchL: null, punchR: null, kickL: null, kickR: null, legsOut: 0, wave: null, swing: 0,
+  armsUp: 0, armsOut: 0, punchL: null, punchR: null, kickL: null, kickR: null, legsOut: 0, wave: null, swing: 0, stance: 0,
 });
 
 const SHOULDER = 0.18, HIP = 0.1, TORSO = 0.5, UPPER = 0.28, FORE = 0.26, THIGH = 0.42, SHIN = 0.42;
@@ -126,7 +128,11 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
   const chest: V3 = [side, chestY, Math.sin(pitch) * TORSO];
   const c = Math.cos(s.twist);
   const sn = Math.sin(s.twist);
-  const turn = (v: V3): V3 => [v[0] * c - v[2] * sn, v[1], v[0] * sn + v[2] * c];
+  // + = hombro izquierdo atrás, como lo mide el reconocedor: al pegar, el hombro que golpea va delante.
+  const turn = (v: V3): V3 => [v[0] * c + v[2] * sn, v[1], v[2] * c - v[0] * sn];
+  // La cadera acompaña a medias.
+  const hc = Math.cos(s.twist * 0.45);
+  const hs = Math.sin(s.twist * 0.45);
   const at = (o: V3, v: V3): V3 => [o[0] + v[0], o[1] + v[1], o[2] + v[2]];
 
   const nose = at(chest, [side * 0.35, 0.22 * Math.cos(pitch * 0.4), 0.1 + Math.sin(pitch) * 0.06]);
@@ -139,20 +145,24 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
     const o = hand === 'L' ? 0 : 1;
     const shoulder = at(chest, turn([k * SHOULDER, 0, 0]));
     let base = GUARD[s.guard];
-    base = [base[0], base[1], base[2] + k * s.swing];
+    // En postura, la mano adelantada mide la distancia y la otra se queda en la barbilla.
+    base = [base[0], base[1], base[2] + k * (s.swing + 0.035 * s.stance)];
     base = mix(base, [0.02, 0.5, 0.05], s.armsUp);
     base = mix(base, [-0.5, 0.02, 0.05], s.armsOut);
     const w = s.wave === null ? wrist(base, hand === 'L' ? s.punchL : s.punchR) : waveWrist(base, s.wave);
-    const target = at(shoulder, turn([-k * w[0], w[1], w[2]]));
+    // El golpe va hacia el rival aunque el tronco gire.
+    const punch = hand === 'L' ? s.punchL : s.punchR;
+    const own: V3 = [-k * w[0], w[1], w[2]];
+    const target = at(shoulder, mix(turn(own), own, punch ? Math.sin(Math.PI * clamp(punch.p)) : 0));
     const arm = joint(shoulder, target, UPPER, FORE, [k * 0.55, -1, -0.15]);
     set(LM.shoulderL + o, shoulder);
     set(LM.elbowL + o, arm.mid);
     set(LM.wristL + o, arm.end);
     for (const f of [17, 19, 21]) set(f + o, at(arm.end, [0, 0.02, 0.05]));
 
-    const hip: V3 = [k * HIP, 0, 0];
+    const hip: V3 = [k * HIP * hc, 0, -k * HIP * hs];
     const lift = hand === 'L' ? s.kneeL : s.kneeR;
-    const foot: V3 = [k * (HIP + 0.05 + s.legsOut * 0.24), -(THIGH + SHIN) + drop, 0];
+    const foot: V3 = [k * (HIP + 0.05 + s.legsOut * 0.24 + s.stance * 0.02), -(THIGH + SHIN) + drop, k * s.stance * 0.13];
     let knee: V3;
     let ankle: V3;
     const kick = hand === 'L' ? s.kickL : s.kickR;
@@ -174,7 +184,7 @@ export function synthPose(s: SynthState, out: Float32Array = new Float32Array(33
     set(LM.kneeL + o, knee);
     set(LM.ankleL + o, ankle);
     set(LM.heelL + o, at(ankle, [0, -0.05, -0.04]));
-    set(LM.footL + o, at(ankle, [0, -0.06, 0.13]));
+    set(LM.footL + o, at(ankle, [k * (0.03 + (k < 0 ? 0.06 * s.stance : 0)), -0.06, 0.13]));
   }
   return out;
 }

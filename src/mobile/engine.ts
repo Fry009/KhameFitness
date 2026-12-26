@@ -77,11 +77,12 @@ export class Engine {
   }
 }
 
-function toFrame(result: ReturnType<PoseLandmarker['detectForVideo']>, t: number, aspect: number): PoseFrame | null {
+interface Point { x: number; y: number; z: number; visibility?: number }
+export function toFrame(result: { worldLandmarks: Point[][]; landmarks: Point[][] }, t: number, aspect: number): PoseFrame | null {
   const world = result.worldLandmarks[0];
   const image = result.landmarks[0];
   if (!world || !image) return null;
-  const pack = (list: { x: number; y: number; z: number; visibility?: number }[]) => {
+  const pack = (list: Point[]) => {
     const out = new Float32Array(33 * 4);
     list.forEach((p, i) => {
       // La visibilidad fiable es la de la imagen; un punto fuera del encuadre es inventado.

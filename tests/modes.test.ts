@@ -100,6 +100,34 @@ describe('boxeo', () => {
     c.punch(punch('R', 'cross'), { ...neutralBody(), crouch: 0.8 });
     expect(c.drain().some((e) => e.e === 'hit' && e.body)).toBe(true);
   });
+  it('los listos buscan el hueco de la guardia y los novatos no', () => {
+    const toBody = (foe: number) => {
+      let body = 0, all = 0;
+      for (let s = 1; s <= 12; s++) {
+        const m = new Match(OPPONENTS[foe], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1, rand: seeded(s * 77) });
+        while (m.phase !== 'over') {
+          m.health = 100;
+          m.update(DT, { ...neutralBody(), guard: 'high' });
+          for (const e of m.drain()) if (e.e === 'telegraph') { all++; if (e.attack.startsWith('body')) body++; }
+        }
+      }
+      return body / all;
+    };
+    const vera = OPPONENTS.findIndex((o) => o.id === 'vera');
+    const even = OPPONENTS[vera].combos.flat().filter((a) => a.startsWith('body')).length / OPPONENTS[vera].combos.flat().length;
+    expect(toBody(vera)).toBeGreaterThan(even * 1.25);
+    expect(toBody(0)).toBe(0);
+  });
+  it('cubrirse a la altura equivocada para la mitad', () => {
+    const hurt = (guard: BodyState['guard']) => {
+      const m = new Match(OPPONENTS[4], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1, rand: () => 0.1 });
+      for (;;) {
+        m.update(DT, { ...neutralBody(), guard });
+        for (const e of m.drain()) if (e.e === 'hurt') return e.damage;
+      }
+    };
+    expect(hurt('high')).toBeCloseTo(hurt('none') / 2);
+  });
   it('se puede levantar de una caída con esfuerzo real', () => {
     const m = new Match(OPPONENTS[0], { rounds: 1, roundSeconds: 60, restSeconds: 5, difficulty: 1 });
     m.health = 1;

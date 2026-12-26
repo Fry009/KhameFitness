@@ -1,5 +1,6 @@
 import type { Calibration } from './calibration';
 import { level, measure } from './calibration';
+import { fuseArms } from './fuse';
 import { LandmarkFilter } from './smoothing';
 import {
   LM, clamp, lerp, neutralBody,
@@ -12,6 +13,8 @@ interface ArmSample { t: number; rel: V3; v: V3; speed: number; reach: number }
 const MIN_VIS = 0.5;
 /** Ningún golpe humano pasa de ~14 m/s: por encima es un salto del detector. */
 const MAX_SPEED = 14;
+/** Una sola cámara se queda corta con lo que va hacia ella: así un directo cuenta como un gancho igual de rápido. */
+const DEPTH = 1.35;
 const PUNCH_WINDOW_MS = 260;
 const REFRACTORY_MS = 170;
 
@@ -21,6 +24,8 @@ class Arm {
   peak = 0;
   cooldownUntil = 0;
   armed = true;
+  /** Hacia dónde fue el último golpe. */
+  went: V3 = [0, 0, 0];
   constructor(readonly hand: Hand) {}
   clear() {
     this.history = [];
@@ -61,6 +66,8 @@ export class Recognizer {
 
   private worldFilter = new LandmarkFilter(1.5, 6, MIN_VIS);
   private imageFilter = new LandmarkFilter(2, 12, 0.3);
+  /** La postura que se enseña: los brazos colocados con la imagen (ver `fuseArms`). */
+  private shownFilter = new LandmarkFilter(1.5, 6, MIN_VIS);
   private arms = [new Arm('L'), new Arm('R')];
   private legs = [new Leg('L'), new Leg('R')];
   private out: Move[] = [];
@@ -76,6 +83,8 @@ export class Recognizer {
   /** Última vez que las dos manos estaban juntas y recogidas: el principio de la onda. */
   private gatheredAt = -1e9;
   private waveUntil = 0;
+  /** Última lectura con la guardia puesta. */
+  private guardAt = -1e9;
   private hintAt: Partial<Record<FormHint, number>> = {};
 
   constructor(public cal: Calibration) {}
@@ -85,6 +94,7 @@ export class Recognizer {
     this.body = neutralBody();
     this.worldFilter.reset();
     this.imageFilter.reset();
+    this.shownFilter.reset();
     this.arms.forEach((a) => a.clear());
     this.legs.forEach((l) => l.clear());
     this.squat = null;
@@ -107,7 +117,7 @@ export class Recognizer {
       world: this.worldFilter.apply(flat.world, raw.t),
       image: this.imageFilter.apply(flat.image, raw.t),
     };
-    this.world = f.world;
+    this.world = this.shownFilter.apply(level({ ...raw, world: fuseArms(raw.world, raw.image, raw.aspect) }, this.cal.roll, this.cal.pitch).world, raw.t);
     const core = [LM.shoulderL, LM.shoulderR, LM.hipL, LM.hipR];
     if (core.some((i) => raw.world[i * 4 + 3] < MIN_VIS)) return this.out;
 
@@ -286,7 +296,8 @@ export class Recognizer {
     const sy = (f.world[LM.shoulderL * 4 + 1] + f.world[LM.shoulderR * 4 + 1]) / 2;
     const seen = f.world[LM.wristL * 4 + 3] > MIN_VIS && f.world[LM.wristR * 4 + 3] > MIN_VIS;
     if (!seen) {
-      body.guard = 'none';
+      // Los guantes delante de la cara se tapan entre sí: no verlos un momento no es bajar la guardia.
+      if (f.t - this.guardAt > 600) body.guard = 'none';
       body.armsUp = 0;
       return;
     }
@@ -296,13 +307,18 @@ export class Recognizer {
     this.armsWereUp = up;
 
     this.updateSpecial(f, up, sy);
-    const bent = this.elbowAngle(f, 'L') < 115 && this.elbowAngle(f, 'R') < 115;
-    const near = (w: V3) => Math.abs(w[0] - nose[0]) < 0.3;
-    const high = (w: V3) => w[1] < sy + 0.06 && w[1] > nose[1] - 0.2;
-    const low = (w: V3) => w[1] >= sy + 0.06 && w[1] < -0.02;
-    if (bent && !up && high(wl) && high(wr) && near(wl) && near(wr)) body.guard = 'high';
-    else if (bent && low(wl) && low(wr) && near(wl) && near(wr)) body.guard = 'low';
-    else body.guard = 'none';
+    // Cuesta poco ponerla y menos aún mantenerla: con ella puesta se perdona más.
+    const on = body.guard !== 'none';
+    const widest = Math.max(this.elbowAngle(f, 'L'), this.elbowAngle(f, 'R'));
+    const bent = (g: BodyState['guard']) => widest < (body.guard === g ? 132 : 115);
+    const near = (w: V3) => Math.abs(w[0] - nose[0]) < (on ? 0.4 : 0.33);
+    const high = (w: V3) => w[1] < sy + (body.guard === 'high' ? 0.11 : 0.07) && w[1] > nose[1] - 0.24;
+    const low = (w: V3) => !high(w) && w[1] >= sy + 0.06 && w[1] < -0.02;
+    if (bent('high') && !up && high(wl) && high(wr) && near(wl) && near(wr)) body.guard = 'high';
+    else if (bent('low') && low(wl) && low(wr) && near(wl) && near(wr)) body.guard = 'low';
+    else if (up || widest > 140 || f.t - this.guardAt > 220) body.guard = 'none';
+    else return;
+    if (body.guard !== 'none') this.guardAt = f.t;
   }
 
   /** Distancia entre las muñecas. */
@@ -354,7 +370,7 @@ export class Recognizer {
       for (let i = 0; i < 3; i++) v[i] = (rel[i] - ref.rel[i]) / dt;
     }
     const sample: ArmSample = {
-      t: f.t, rel, v, speed: Math.hypot(...v), reach: Math.hypot(...rel) / this.cal.armLength,
+      t: f.t, rel, v, speed: Math.hypot(v[0], v[1], v[2] * DEPTH), reach: Math.hypot(...rel) / this.cal.armLength,
     };
     if (sample.speed > MAX_SPEED) {
       arm.clear();
@@ -364,17 +380,19 @@ export class Recognizer {
     while (arm.history.length && f.t - arm.history[0].t > 400) arm.history.shift();
 
     const running = this.body.run > 0.3;
-    const threshold = (running ? 2.1 : 1.6) / this.config.sensitivity;
-    if (!arm.armed && sample.speed < threshold * 0.6) arm.armed = true;
+    const threshold = (running ? 2.1 : 1.15) / this.config.sensitivity;
+    // Listo otra vez si se para o si ya recoge: repitiendo mano deprisa, entre dos lecturas no se le ve parado.
+    const back = v[0] * arm.went[0] + v[1] * arm.went[1] + v[2] * arm.went[2] < -0.5 * Math.hypot(...v) * Math.hypot(...arm.went);
+    if (!arm.armed && (sample.speed < threshold * 0.6 || (back && !running))) arm.armed = true;
 
     if (!arm.strike) {
       if (sample.speed > threshold && f.t > arm.cooldownUntil && arm.armed) {
         arm.strike = [sample];
         arm.peak = sample.speed;
       }
-      return;
-    }
-    arm.strike.push(sample);
+      // Si entre dos lecturas el brazo ya se ha estirado, no se espera a la siguiente.
+      if (!arm.strike || !prev || f.t - prev.t < 40 || sample.reach - prev.reach < 0.2 || -v[2] < sample.speed * 0.85) return;
+    } else arm.strike.push(sample);
     arm.peak = Math.max(arm.peak, sample.speed);
     const start = arm.strike[0].t;
     const extended = sample.reach > 0.9 && (arm.strike.length >= 3 || f.t - start >= 60);
@@ -385,11 +403,13 @@ export class Recognizer {
     const kind = this.classify(arm, strike, f, running);
     if (!kind) return; // amago, recogida o subida de guardia: el brazo sigue listo
     arm.armed = false;
+    arm.went = [0, 1, 2].map((i) => strike.reduce((s, x) => s + x.v[i], 0)) as V3;
     arm.cooldownUntil = f.t + REFRACTORY_MS;
-    const reach = Math.max(...strike.map((x) => x.reach));
+    const end = strike.reduce((a, b) => (b.reach > a.reach ? b : a));
+    const { reach } = end;
     this.out.push({
       k: 'punch', hand: arm.hand, type: kind,
-      speed: arm.peak, reach: clamp(reach, 0, 1.2),
+      speed: arm.peak, reach: clamp(reach, 0, 1.2), up: clamp(-end.rel[1] / this.cal.armLength, -1, 1),
       power: clamp(((arm.peak - 1.2) / 5) * 0.8 + clamp(reach) * 0.2, 0.1, 1),
     });
     if ((kind === 'jab' || kind === 'cross') && reach < 0.72) this.hint('short-punch', f.t);
@@ -406,11 +426,15 @@ export class Recognizer {
     const up = -d[1] / n;
     const forward = -d[2] / n;
 
-    const before = arm.history.find((h) => h.t >= strike[0].t - 70) ?? strike[0];
-    const end = strike[strike.length - 1];
-    const travel = Math.hypot(...[0, 1, 2].map((i) => end.rel[i] - before.rel[i]));
+    // La postura de antes de salir. Con pocas lecturas por segundo la anterior ya queda lejos en el tiempo, pero es la que vale.
+    const at = arm.history.indexOf(strike[0]);
+    const before = arm.history.slice(0, Math.max(1, at)).reverse().find((h) => h.t <= strike[0].t - 45) ?? arm.history[0];
+    const end = strike.reduce((a, b) => (b.reach > a.reach ? b : a));
+    // Lo más lejos que ha llegado la mano: en un gancho o un uppercut no es donde más estirado está el brazo.
+    const travel = Math.max(...strike.map((x) => Math.hypot(x.rel[0] - before.rel[0], x.rel[1] - before.rel[1], (x.rel[2] - before.rel[2]) * DEPTH)));
     const growth = end.reach - before.reach;
-    if (travel < 0.12) return null;
+    // Al correr los brazos se balancean: ahí se pide más.
+    if (travel < (running ? 0.2 : 0.11)) return null;
     if (forward < -0.35 || up < -0.6 || across < -0.6) return null;
 
     const other = this.arms[arm.hand === 'L' ? 1 : 0];
@@ -428,7 +452,7 @@ export class Recognizer {
       return running && arm.peak < 3 / this.config.sensitivity ? null : 'uppercut';
     }
     if (across > 0.5 && across > forward * 0.8 && elbow < 155 && forward > -0.3) return 'hook';
-    if ((forward > 0.5 || growth > 0.18) && growth > 0.05) {
+    if ((forward > 0.5 || growth > (running ? 0.18 : 0.14)) && growth > 0.05) {
       return (arm.hand === 'L') === (this.config.stance === 'orthodox') ? 'jab' : 'cross';
     }
     return null;

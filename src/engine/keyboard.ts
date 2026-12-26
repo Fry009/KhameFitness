@@ -103,6 +103,7 @@ export function startKeyboard(): () => void {
     g.crouch = held.has('KeyS') ? 1 : 0;
     g.run = held.has('KeyW') ? (held.has('ShiftLeft') || held.has('ShiftRight') ? 1 : 0.5) : 0;
     g.armsUp = held.has('KeyR') ? 1 : 0;
+    g.stance = g.run || g.crouch ? 0 : 0.7;
     g.guard = held.has('KeyH') ? 'low' : 'high';
     const world = anim.update(dt).slice();
     const s = anim.state;
