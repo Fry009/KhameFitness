@@ -29,9 +29,11 @@ const CONFETTI = ['#e5383b', '#ffc531', '#3f9bf0', '#3ecf9b', '#ffffff'];
 export function Ring() {
   const canvas = useLabel((c, w, h) => {
     // Lona con luz en el centro, trama de tela y esquinas de color.
+    // Como bajo los focos de un pabellón: el centro brilla y hacia las cuerdas se apaga, para que la lona no se queme.
     const g = c.createRadialGradient(w / 2, h / 2, 60, w / 2, h / 2, w * 0.72);
-    g.addColorStop(0, '#ffffff');
-    g.addColorStop(1, '#cfdeec');
+    g.addColorStop(0, '#f6f9fc');
+    g.addColorStop(0.55, '#dfe8f2');
+    g.addColorStop(1, '#a9bdd3');
     c.fillStyle = g;
     c.fillRect(0, 0, w, h);
     c.fillStyle = 'rgba(70, 110, 150, .045)';

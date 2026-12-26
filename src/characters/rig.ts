@@ -37,10 +37,21 @@ const STRIKE: Record<'straight' | 'hook' | 'uppercut', { upper: number[]; fore: 
   uppercut: { upper: [-0.1, -0.25, 1], fore: [-0.2, 1, 0.45], palm: [0, 0, -1] },
 };
 
-/** Sombra de contacto que se apaga hacia el borde: la del sol la dibuja la luz. */
-const shadowGeo = new THREE.CircleGeometry(0.42, 28);
-shadowGeo.setAttribute('color', new THREE.Float32BufferAttribute(
-  Array.from({ length: shadowGeo.attributes.position.count }, (_, i) => [0, 0, 0, i ? 0 : 1]).flat(), 4));
+/** Sombra de contacto: oscura bajo los pies y que se apaga suave hacia fuera. Sin sombras de verdad es lo que asienta al muñeco en el suelo. */
+const shadowGeo = new THREE.PlaneGeometry(1.05, 1.05);
+let shadowTex: THREE.Texture | null = null;
+function contactShadow() {
+  if (shadowTex) return shadowTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 128;
+  const g = c.getContext('2d')!;
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [at, a] of [[0, 1], [0.22, 0.86], [0.45, 0.5], [0.7, 0.17], [1, 0]]) r.addColorStop(at, `rgba(0, 0, 0, ${a})`);
+  g.fillStyle = r;
+  g.fillRect(0, 0, 128, 128);
+  shadowTex = new THREE.CanvasTexture(c);
+  return shadowTex;
+}
 
 /** Borde de arriba de los párpados en el modelo: se cierran desde ahí. */
 const LID_TOP = 0.323;
@@ -83,6 +94,9 @@ export class Rig {
   private elbow = new THREE.Vector3();
   private look!: Look;
   private shadow: THREE.Mesh;
+  /** Un óvalo más oscuro bajo cada pie: se encoge y se aclara al levantarlo. */
+  private soles: Record<Hand, THREE.Mesh>;
+  private stepAt: Record<Hand, THREE.Vector3> = { L: new THREE.Vector3(), R: new THREE.Vector3() };
 
   constructor(template: THREE.Object3D, look: Look, opts: { ghost?: number; castShadow?: boolean } = {}) {
     const byName = new Map<string, THREE.Material>();
@@ -123,10 +137,16 @@ export class Rig {
       take(n, `${n}R`);
     }
     this.parts.gloveL.scale.x = -1;
-    this.shadow = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: opts.castShadow ? 0.45 : 0.6, depthWrite: false }));
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = 0.015;
-    this.group.add(this.body, this.shadow);
+    // Con sombras de verdad (PC) solo oscurece el contacto; sin ellas (móvil, tele) hace de sombra entera.
+    const dark = (opacity: number, y: number) => {
+      const m = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: contactShadow(), transparent: true, opacity, depthWrite: false }));
+      m.rotation.x = -Math.PI / 2;
+      m.position.y = y;
+      return m;
+    };
+    this.shadow = dark(opts.castShadow ? 0.3 : 0.62, 0.015);
+    this.soles = { L: dark(opts.castShadow ? 0.4 : 0.85, 0.017), R: dark(opts.castShadow ? 0.4 : 0.85, 0.017) };
+    this.group.add(this.body, this.shadow, this.soles.L, this.soles.R);
     this.setLook(look);
   }
 
@@ -366,14 +386,26 @@ export class Rig {
       }
       shoe.rotation.set(-1.35 * air + foot.pitch * (1 - air), foot.yaw * (1 - air), 0, 'YXZ');
       lowest = Math.min(lowest, c.y);
+      this.stepAt[hand].copy(c);
     }
     // El pie más bajo toca el suelo: agacharse baja el cuerpo y las rodillas no lo hacen flotar.
     this.body.position.y = (0.085 - lowest) * this.look.height;
-    this.shadow.scale.setScalar(this.look.build);
+    // Las sombras van donde están los pies, no donde está el centro del muñeco.
+    const h = this.look.height;
+    const { L: fl, R: fr } = this.stepAt;
+    this.shadow.position.set((fl.x + fr.x) * 0.5 * h, 0.015, (fl.z + fr.z) * 0.5 * h);
+    this.shadow.scale.set(this.look.build * 0.95, 0.8, 1);
+    for (const hand of ['L', 'R'] as Hand[]) {
+      const at = this.stepAt[hand];
+      const lift = (at.y - lowest) * h;
+      const sole = this.soles[hand];
+      sole.position.set(at.x * h, 0.017, at.z * h);
+      sole.scale.setScalar(Math.max(0, 0.42 * (1 + lift * 0.8) * (1 - lift * 2.4)));
+    }
   }
 
   dispose() {
     this.materials.forEach((m) => m.dispose());
-    (this.shadow.material as THREE.Material).dispose();
+    for (const m of [this.shadow, this.soles.L, this.soles.R]) (m.material as THREE.Material).dispose();
   }
 }

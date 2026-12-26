@@ -2,6 +2,7 @@ import { useFrame, useLoader } from '@react-three/fiber';
 import { useEffect, useMemo, type RefObject } from 'react';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { input } from '../engine/input';
+import { useShadows } from '../engine/scene';
 import { BodyAnimator } from '../pose/simulator';
 import type { Look } from './looks';
 import { Rig } from './rig';
@@ -27,8 +28,10 @@ idle.target.stance = 0.7;
 
 export function Avatar({ look, animator, position, rotation = 0, scale = 1, ghost, shadow, rigRef, onFrame }: Props) {
   const template = useFighter();
+  // Solo proyecta sombra si el aparato las dibuja: si no, la de contacto hace todo el trabajo.
+  const real = useShadows();
   // El aspecto se aplica aparte para no reconstruir el modelo al personalizarlo.
-  const rig = useMemo(() => new Rig(template, look, { ghost, castShadow: shadow }), [template, ghost, shadow]);
+  const rig = useMemo(() => new Rig(template, look, { ghost, castShadow: shadow && real }), [template, ghost, shadow, real]);
   useEffect(() => rig.setLook(look), [rig, look]);
   useEffect(() => {
     if (rigRef) rigRef.current = rig;
