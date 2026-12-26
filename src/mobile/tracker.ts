@@ -1,3 +1,4 @@
+import { recordCal, recordFrame } from './recorder';
 import { CAL_POINTS, encodePose, type CalMessage, type WireMessage } from '../net/protocol';
 import type { Sender } from '../net/socket';
 import { Calibrator } from '../pose/calibration';
@@ -216,6 +217,7 @@ export class Tracker {
       const patch = { status: r.status, progress: r.progress, pts, aspect, fps, light: Math.round(this.light * 100) / 100 };
       if (r.result) {
         this.recognizer = new Recognizer(r.result);
+        recordCal(r.result);
         this.recognizer.config = this.config;
         this.setCal({ ...patch, done: true, legs: r.result.legs, roll: deg(r.result.roll), pitch: deg(r.result.pitch) });
       } else this.setCal(patch, r.status !== this.state.get().cal.status);
@@ -223,7 +225,9 @@ export class Tracker {
       return;
     }
     if (!frame) return;
-    for (const m of this.recognizer.update(frame)) {
+    const moves = this.recognizer.update(frame);
+    recordFrame(frame, this.recognizer.body, moves);
+    for (const m of moves) {
       this.link?.send({ t: 'move', m });
       if (m.k !== 'step') this.state.set({ lastMove: m });
     }
