@@ -119,7 +119,16 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
   useEffect(() => {
     audio.play(gym.blocks[0].stage === 'calma' ? BACKGROUND.calm : BACKGROUND.gym);
   }, [gym]);
-  useMoves((m) => gym.move(m, input.body));
+  useMoves((m) => {
+    const before = gym.comboAt + gym.combosDone * 100;
+    gym.move(m, input.body);
+    // En la clase de fitboxing, el paso de la combinación dado con el compás suma.
+    if (m.k !== 'punch' || !gym.block.round || before === gym.comboAt + gym.combosDone * 100) return;
+    const beat = 60 / BACKGROUND.gym.bpm;
+    const at = audio.position() - audio.lag - profile.settings.delayMs / 1000;
+    const off = ((at % beat) + beat) % beat;
+    if (Math.min(off, beat - off) < 0.13) gym.onBeat();
+  });
 
   useGameLoop(session, (dt) => {
     gym.update(dt);
@@ -128,7 +137,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
         case 'block':
           if (e.block.stage === 'calma') audio.play(BACKGROUND.calm);
           audio.fx(e.block.kind === 'rest' ? 'bell' : 'go');
-          say(e.block.kind === 'rest' ? `Descansa. Después, ${gym.exercise.name}` : `${gym.exercise.name}. ${gym.exercise.cue}`, voice);
+          say(e.block.kind === 'rest' ? `Descansa. Después, ${e.block.round ? `ronda ${e.block.round} de ${e.block.rounds}` : gym.exercise.name}` : e.block.round && e.block.exercise === 'combos' ? `Ronda ${e.block.round}. Combinaciones al ritmo de la música.` : `${gym.exercise.name}. ${gym.exercise.cue}`, voice);
           break;
         case 'impact': {
           audio.fx('hit', e.power);
@@ -148,6 +157,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
           }
           break;
         case 'combo': audio.fx('perfect'); pop('¡Combinación!', 'great'); break;
+        case 'beat': pop('¡A ritmo!', 'great', 380); break;
         case 'form': pop(FORM_TEXT[e.hint], 'bad', 2200); say(FORM_TEXT[e.hint], voice); break;
         case 'cheer': say(e.text, voice); pop(e.text, 'info', 1400); break;
         case 'tick': audio.fx('tick'); break;

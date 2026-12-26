@@ -395,3 +395,28 @@ describe('combinaciones del gimnasio', () => {
     expect(s.comboAt).toBe(0);
   });
 });
+
+describe('clase de fitboxing', () => {
+  it('dura lo pedido, va por rondas y alterna combinaciones con cardio', async () => {
+    const { buildRoutine } = await import('../src/modes/gym/routine');
+    for (const minutes of [5, 10, 20, 30]) {
+      const blocks = buildRoutine(minutes, 'fitboxing', 'media', 15);
+      expect(blocks.reduce((s, b) => s + b.seconds, 0)).toBe(minutes * 60);
+      const rounds = blocks.filter((b) => b.exercise === 'combos' && b.kind === 'work');
+      expect(rounds.length).toBeGreaterThanOrEqual(2);
+      expect(rounds.map((b) => b.round)).toEqual(rounds.map((_, i) => i + 1));
+      expect(blocks.every((b) => b.seconds > 0)).toBe(true);
+      // Tras cada ronda de combinaciones, un arreón de cardio.
+      for (const r of rounds) expect(blocks[blocks.indexOf(r) + 1].exercise).not.toBe('combos');
+    }
+  });
+  it('las primeras rondas usan combinaciones cortas', () => {
+    const s = new GymSession([{ kind: 'work', exercise: 'combos', seconds: 60, stage: 'principal', round: 1, rounds: 3 }], 'media', 'orthodox');
+    const lengths = new Set<number>();
+    for (let i = 0; i < 12; i++) {
+      lengths.add(s.combo.length);
+      for (const c of [...s.combo]) s.move({ k: 'punch', hand: c.hand, type: c.type, speed: 4, reach: 1, up: 0, power: 0.6 }, neutralBody());
+    }
+    expect(Math.max(...lengths)).toBeLessThanOrEqual(3);
+  });
+});

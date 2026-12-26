@@ -33,6 +33,8 @@ class InputBus {
   /** Hasta cuándo va suelto cada brazo porque está golpeando. */
   private loose = [0, 0];
   lastPoseAt = 0;
+  /** Brazos libres, sin colocarlos en guardia: para la espada. */
+  free = false;
   /** true cuando el móvil ve al jugador. */
   tracking = false;
   legs = true;
@@ -81,7 +83,7 @@ class InputBus {
       const world = this.bones.fix(this.predictor.world(t, this.ahead));
       const dt = Math.min(0.1, (t - this.settledAt) / 1000);
       this.feet.fix(world, body, this.legs, dt);
-      this.settle(world, body, dt);
+      if (!this.free) this.settle(world, body, dt);
       this.settledAt = t;
       this.shown = { at: t, world, body };
     }

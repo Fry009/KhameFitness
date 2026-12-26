@@ -1,8 +1,8 @@
 import { nativeWide } from '../net/native';
 import { FrameParser } from './frames';
 
-/** Frontal, trasera o gran angular trasero (0,6×). */
-export type Facing = 'user' | 'environment' | 'wide';
+/** Frontal, trasera, gran angular trasero (0,6×) o frontal alejada, si el móvil la tiene. */
+export type Facing = 'user' | 'environment' | 'wide' | 'wideFront';
 
 const ULTRA = /ultra[ -]?(wide|gran angular)|ultragran|ultra grand|ultraweit/i;
 /** Navegadores que sí muestran la lente con su nombre (iPhone, sobre todo). Vacío hasta dar permiso. */
@@ -13,12 +13,17 @@ async function listedWide() {
 
 /** Aumento del gran angular (0.6), o null si este aparato no lo ofrece. */
 export async function wideZoom(): Promise<number | null> {
-  return nativeWide()?.zoom ?? ((await listedWide().catch(() => null)) ? 0.5 : null);
+  const lens = nativeWide();
+  if (lens) return lens.zoom || null;
+  return (await listedWide().catch(() => null)) ? 0.5 : null;
 }
 
-export async function openWide(): Promise<MediaStream> {
+/** Lo mismo con la cámara frontal (solo en la app: el navegador no la enseña). */
+export const frontWideZoom = (): number | null => nativeWide()?.front || null;
+
+export async function openWide(front = false): Promise<MediaStream> {
   const lens = nativeWide();
-  if (lens) return nativeStream(lens.key);
+  if (lens) return nativeStream(lens.key, front);
   const device = await listedWide();
   if (!device) throw new DOMException('sin gran angular', 'NotFoundError');
   return navigator.mediaDevices.getUserMedia({
@@ -28,9 +33,9 @@ export async function openWide(): Promise<MediaStream> {
 }
 
 /** Convierte la cámara de la app en un MediaStream normal, ya girado como la pantalla. */
-async function nativeStream(key: string): Promise<MediaStream> {
+async function nativeStream(key: string, front: boolean): Promise<MediaStream> {
   const abort = new AbortController();
-  const res = await fetch('/camera', { headers: { 'x-key': key }, signal: abort.signal, cache: 'no-store' });
+  const res = await fetch('/camera', { headers: { 'x-key': key, 'x-lens': front ? 'front' : 'rear' }, signal: abort.signal, cache: 'no-store' });
   if (!res.ok || !res.body) throw new DOMException('gran angular', res.status === 403 ? 'NotAllowedError' : 'NotReadableError');
   const reader = res.body.getReader();
   const parser = new FrameParser();

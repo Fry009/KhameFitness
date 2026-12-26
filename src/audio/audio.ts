@@ -373,6 +373,14 @@ class AudioEngine {
         this.burst(o, t, 0.06 + power * 0.06, 900 + power * 900, 0.5 + power * 0.4, 'bandpass');
         break;
       case 'whoosh': this.burst(o, t, 0.14, 700, 0.18, 'bandpass'); break;
+      // Hoja cortando el aire: un silbido que sube.
+      case 'swish': this.burst(o, t, 0.1 + power * 0.08, 1800 + power * 1600, 0.12 + power * 0.1, 'bandpass'); break;
+      // Corte limpio: el chasquido hueco de la caña y el brillo del metal.
+      case 'slice':
+        this.burst(o, t, 0.05, 2600, 0.55 + power * 0.3, 'highpass');
+        this.tone(o, 330 + power * 80, t, 0.09, 0.45, 'triangle', 0.001, 1800, 180);
+        for (const h of [2400, 3610]) this.tone(o, h, t + 0.01, 0.5, 0.05, 'sine', 0.002, undefined, undefined, 0, true);
+        break;
       case 'block': this.burst(o, t, 0.08, 420, 0.7, 'lowpass'); break;
       case 'hurt': this.tone(o, 210, t, 0.25, 0.4, 'sawtooth', 0.004, 900, 80); break;
       case 'bell': for (const h of [1, 2.76, 5.4]) this.tone(o, 660 * h, t, 1.4 / h, 0.25 / h, 'sine', 0.002); break;
@@ -403,7 +411,7 @@ class AudioEngine {
 
 export type Sfx =
   | 'hit' | 'whoosh' | 'block' | 'hurt' | 'bell' | 'perfect' | 'good' | 'miss' | 'coin' | 'break'
-  | 'rep' | 'tick' | 'go' | 'win' | 'lose' | 'move' | 'ok' | 'crowd' | 'charge' | 'wave';
+  | 'rep' | 'tick' | 'go' | 'win' | 'lose' | 'move' | 'ok' | 'crowd' | 'charge' | 'wave' | 'swish' | 'slice';
 
 export const audio = new AudioEngine();
 

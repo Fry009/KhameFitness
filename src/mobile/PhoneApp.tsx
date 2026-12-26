@@ -9,7 +9,7 @@ import { CAL_TEXT, Silhouette } from '../ui/framing';
 import { Chooser } from './Chooser';
 import { loadDetector } from './detector';
 import { Tracker, type TrackerState } from './tracker';
-import { wideZoom, type Facing } from './wide';
+import { frontWideZoom, wideZoom, type Facing } from './wide';
 import './phone.css';
 
 const params = new URLSearchParams(location.search);
@@ -26,7 +26,7 @@ const describe = (m: Move) => {
 const LENS_KEY = 'kb-lente';
 const savedLens = (): Facing => {
   const v = localStorage.getItem(LENS_KEY);
-  return v === 'environment' || v === 'wide' ? v : 'user';
+  return v === 'environment' || v === 'wide' || v === 'wideFront' ? v : 'user';
 };
 
 const CAMERA_HELP: Partial<Record<TrackerState['camera'], string>> = {
@@ -229,7 +229,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   useEffect(() => {
     const lens = savedLens();
     void wideZoom().then((z) => {
-      if (tracker.state.get().camera === 'off' && (lens !== 'wide' || z)) tracker.state.set({ facing: lens });
+      if (tracker.state.get().camera === 'off' && (lens === 'wideFront' ? frontWideZoom() : lens !== 'wide' || z)) tracker.state.set({ facing: lens });
     });
   }, [tracker]);
   const pick = (lens: Facing) => {
@@ -237,6 +237,9 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
     void tracker.start(lens);
   };
   const wideName = zoom ? `${zoom.toFixed(1).replace('.', ',')}×` : '';
+  const front = frontWideZoom();
+  const frontName = front ? `${front.toFixed(1).replace('.', ',')}×` : '';
+  const selfie = facing === 'user' || facing === 'wideFront';
 
   useEffect(() => {
     let rtt = 0;
@@ -328,8 +331,8 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
     <Frame status={status} cast={cast}>
       {menu && <Chooser modes={modes} opts={opts} onOption={(mode, id, v) => setOpts({ ...opts, [mode]: { ...opts[mode], [id]: v } })} onPick={choose} onClose={() => setChoosing(false)} />}
       <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''} ${share && playing && cal.done ? 'lean' : ''}`}>
-        <video ref={video} playsInline muted className={facing === 'user' ? 'mirror' : ''} />
-        <Skeleton tracker={tracker} mirror={facing === 'user'} />
+        <video ref={video} playsInline muted className={selfie ? 'mirror' : ''} />
+        <Skeleton tracker={tracker} mirror={selfie} />
         {camera === 'on' && !cal.done && <Silhouette className="ph-sil" />}
         {camera === 'on' && (
           <div className={`ph-note ${cal.done ? 'done' : ''}`} role="status">
@@ -349,6 +352,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
                   {zoom && (facing === 'wide'
                     ? <button onClick={() => pick('user')}>Usar la cámara frontal</button>
                     : <button onClick={() => pick('wide')}>Usar gran angular {wideName}</button>)}
+                  {front && facing !== 'wideFront' && <button onClick={() => pick('wideFront')}>Frontal alejada {frontName}: cabes desde más cerca</button>}
                   {zoom && <p className="ph-tip">Con el gran angular cabes entero desde más cerca. Pon el móvil con la cámara de atrás mirando hacia ti y sigue el encuadre en la TV.</p>}
                 </>
               )}
@@ -372,9 +376,9 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
         </div>
         <div className="ph-row small">
           <button disabled={camera !== 'on'} onClick={() => tracker.recalibrate()}>Recalibrar</button>
-          {(['user', 'environment', ...(zoom ? ['wide' as const] : [])] as const).map((lens) => (
+          {(['user', ...(front ? ['wideFront' as const] : []), 'environment', ...(zoom ? ['wide' as const] : [])] as const).map((lens) => (
             <button key={lens} disabled={camera === 'starting'} aria-pressed={facing === lens} onClick={() => pick(lens)}>
-              {lens === 'user' ? 'Frontal' : lens === 'environment' ? 'Trasera' : wideName}
+              {lens === 'user' ? 'Frontal' : lens === 'wideFront' ? `Frontal ${frontName}` : lens === 'environment' ? 'Trasera' : wideName}
             </button>
           ))}
         </div>

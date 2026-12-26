@@ -3,7 +3,7 @@ import { openWide, type Facing } from './wide';
 
 /** Abre la cámara; en vertical el navegador entrega ya la imagen girada. */
 export async function openCamera(facing: Facing) {
-  if (facing === 'wide') return openWide();
+  if (facing === 'wide' || facing === 'wideFront') return openWide(facing === 'wideFront');
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('insecure');
   const open = () => navigator.mediaDevices.getUserMedia({
     audio: false,

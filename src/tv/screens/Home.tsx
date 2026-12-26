@@ -5,21 +5,10 @@ import { app, go, MODE_NAMES } from '../app';
 import { usingWebcam } from '../connection';
 import { useMenuScene } from '../MenuScene';
 import { Btn, useMenu } from '../nav';
+import { MODE_ART, MODE_TEXT } from '../modeArt';
 
-const MODES = [
-  { id: 'boxing', text: 'Nueve rivales, tres cinturones' },
-  { id: 'rhythm', text: 'Pega al compás de la música' },
-  { id: 'gym', text: 'Rutinas de 5 a 30 minutos' },
-  { id: 'adventure', text: 'Corre por seis mundos' },
-] as const;
-
-/** Dibujo de cada modo, del mismo trazo grueso que el resto. */
-const ART: Record<(typeof MODES)[number]['id'], string> = {
-  boxing: 'M30 78V60C16 54 12 40 17 28 22 14 36 8 50 10c18 2 28 14 28 30 0 8-2 14-6 19v19zM30 86h42v10H30zM17 44c10-6 22-4 28 6',
-  rhythm: 'M38 74V20l44-10v52M38 74a13 11 0 1 1-26 0 13 11 0 1 1 26 0M82 62a13 11 0 1 1-26 0 13 11 0 1 1 26 0M38 36l44-10',
-  gym: 'M32 50h36M20 28h12v44H20zM68 28h12v44H68zM10 38h10v24H10zM80 38h10v24H80z',
-  adventure: 'M24 94V12M24 14c18-10 32 10 56 0v38c-24 10-38-10-56 0',
-};
+const MODES = (['boxing', 'rhythm', 'gym', 'adventure', 'sword'] as const).map((id) => ({ id, text: MODE_TEXT[id] }));
+const ART = MODE_ART;
 
 export function TopBar({ title }: { title?: string }) {
   const { profile } = useStore(save, (s) => s);

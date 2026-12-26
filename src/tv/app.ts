@@ -5,6 +5,7 @@ import type { Rewards } from '../fitness/progress';
 import type { ModeId, WorkoutRecord } from '../fitness/types';
 import type { ExerciseId, Focus } from '../modes/gym/routine';
 import type { Level } from '../modes/rhythm/chart';
+import type { SwordStyle } from '../modes/sword/blade';
 
 export type PlaySpec =
   | { mode: 'boxing'; foe: string; championship?: string; rounds: number; difficulty: number }
@@ -12,10 +13,11 @@ export type PlaySpec =
   | { mode: 'gym'; kind: 'routine'; minutes: number; focus: Focus; custom?: ExerciseId[] }
   | { mode: 'gym'; kind: 'free'; exercise: ExerciseId }
   | { mode: 'gym'; kind: 'warmup' | 'cooldown'; then?: PlaySpec }
-  | { mode: 'adventure'; world: string };
+  | { mode: 'adventure'; world: string }
+  | { mode: 'sword'; stage: string; style: SwordStyle };
 
 export type Screen =
-  | { id: 'pair' } | { id: 'tutorial' } | { id: 'home' } | { id: 'boxing' } | { id: 'rhythm' } | { id: 'gym' } | { id: 'adventure' }
+  | { id: 'pair' } | { id: 'tutorial' } | { id: 'home' } | { id: 'boxing' } | { id: 'rhythm' } | { id: 'gym' } | { id: 'adventure' } | { id: 'sword' }
   | { id: 'avatar' } | { id: 'progress' } | { id: 'settings' }
   | { id: 'ready'; spec: PlaySpec; title: string }
   | { id: 'play'; spec: PlaySpec; key: number }
@@ -47,5 +49,5 @@ let plays = 0;
 export const start = (spec: PlaySpec) => go({ id: 'play', spec, key: ++plays });
 
 export const MODE_NAMES: Record<ModeId, string> = {
-  boxing: 'Boxeo VS', rhythm: 'Boxeo rítmico', gym: 'Gimnasio', adventure: 'Aventura Fitness',
+  boxing: 'Boxeo VS', rhythm: 'Boxeo rítmico', gym: 'Gimnasio', adventure: 'Aventura Fitness', sword: 'Senda del Bambú',
 };

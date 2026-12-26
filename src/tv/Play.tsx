@@ -17,6 +17,10 @@ import { buildChart, LEVELS } from '../modes/rhythm/chart';
 import { RhythmScene } from '../modes/rhythm/RhythmScene';
 import { RhythmRun } from '../modes/rhythm/run';
 import { audio } from '../audio/audio';
+import { Blades } from '../modes/sword/blade';
+import { STAGES, SwordRun, SWORD_STYLES } from '../modes/sword/run';
+import { SwordScene } from '../modes/sword/SwordScene';
+import { swordKey } from './screens/Modes';
 import { app, go, type PlaySpec } from './app';
 import { recalibrate } from './connection';
 import { Btn, useMenu } from './nav';
@@ -57,6 +61,7 @@ export function Play({ spec }: { spec: PlaySpec }) {
       {spec.mode === 'rhythm' && <Rhythm spec={spec} />}
       {spec.mode === 'gym' && <Gym spec={spec} />}
       {spec.mode === 'adventure' && <Adventure spec={spec} />}
+      {spec.mode === 'sword' && <SwordGame spec={spec} />}
       {!paused && <button type="button" className="touch-pause" aria-label="Pausa" onClick={() => setPaused(true)} />}
       {paused && <PauseMenu boxing={spec.mode === 'boxing'} exit={() => go({ id: spec.mode })} />}
     </main>
@@ -184,7 +189,7 @@ function Gym({ spec }: { spec: Of<'gym'> }) {
     : spec.kind === 'warmup' ? warmupBlocks() : cooldownBlocks(),
     s.intensity, s.stance, free));
   const session = useSession('gym', spec);
-  const title = spec.kind === 'routine' ? `Rutina de ${spec.minutes} min` : spec.kind === 'free' ? EXERCISES[spec.exercise].name : spec.kind === 'warmup' ? 'Calentamiento' : 'Vuelta a la calma';
+  const title = spec.kind === 'routine' ? spec.focus === 'fitboxing' && !spec.custom ? `Clase de fitboxing de ${spec.minutes} min` : `Rutina de ${spec.minutes} min` : spec.kind === 'free' ? EXERCISES[spec.exercise].name : spec.kind === 'warmup' ? 'Calentamiento' : 'Vuelta a la calma';
   const over = () => session.finish({
     title, score: gym.score, won: true, headline: '¡Buen trabajo!',
     lines: gym.combosDone ? [['Combinaciones', String(gym.combosDone)]] : [],
@@ -201,7 +206,7 @@ function Gym({ spec }: { spec: Of<'gym'> }) {
   return (
     <>
       <section className="gym-card">
-        <p>{free ? 'Práctica libre' : stages[gym.block.stage]}</p>
+        <p>{free ? 'Práctica libre' : gym.block.round ? `Ronda ${gym.block.round} de ${gym.block.rounds}` : stages[gym.block.stage]}</p>
         <h2>{rest ? 'Descanso' : gym.exercise.name}</h2>
         <p className="cueline">{rest ? `Después: ${gym.exercise.name}` : gym.exercise.cue}</p>
         {!free && <div className="count-down">{clock(Math.ceil(gym.left))}</div>}
@@ -265,6 +270,46 @@ function Adventure({ spec }: { spec: Of<'adventure'> }) {
         </section>
       )}
       {cue && <div className={`cue ${cue.startsWith('¡Golpea') ? 'go' : ''}`}>{cue}</div>}
+      <Fit session={session} />
+    </>
+  );
+}
+
+function SwordGame({ spec }: { spec: Of<'sword'> }) {
+  const stage = STAGES.find((x) => x.id === spec.stage) ?? STAGES[0];
+  const lead = save.get().profile.settings.stance === 'southpaw' ? 'L' : 'R';
+  const [run] = useState(() => new SwordRun(stage, spec.style));
+  const [blades] = useState(() => new Blades(spec.style, lead));
+  const session = useSession('sword', spec);
+  const [clock] = useState(() => ({ t: 0 }));
+  const over = () => {
+    const key = `espada:${stage.id}`;
+    session.finish({
+      title: `${stage.name} · ${SWORD_STYLES.find((x) => x.v === spec.style)!.name}`, score: run.score, won: run.stars > 0,
+      coins: run.coins + Math.round(run.score / 2500),
+      headline: run.stars ? `¡Senda superada! ${'★'.repeat(run.stars)}` : 'Se escaparon demasiadas',
+      lines: [['Cortes', `${run.cuts} de ${run.bamboos.length}`], ['Cortes perfectos', String(run.perfects)], ['Combo máximo', String(run.maxCombo)], ['Hoja más rápida', `${run.topSpeed.toFixed(1)} m/s`]],
+      progress: (p) => ({
+        ...(run.stars ? { stars: { ...p.stars, [swordKey(stage.id)]: Math.max(run.stars, p.stars[swordKey(stage.id)] ?? 0) } } : {}),
+        ...(run.score > (p.songs[key] ?? 0) ? { songs: { ...p.songs, [key]: run.score } } : {}),
+      }),
+    });
+  };
+  useScene('sword', <SwordScene run={run} blades={blades} session={session} onOver={over} clock={clock} />, [run]);
+  useTick(15);
+  const t = clock.t;
+  const first = run.bamboos[0]?.t ?? 0;
+  const next = run.bamboos.find((b) => b.state === 'on' && run.z(b, t) > -9);
+  const cue = !next ? '' : next.h < 1.2 ? '¡Agáchate y corta abajo!' : next.dir === 'h' ? 'Corte de través' : next.dir === 'dr' ? 'Diagonal: arriba izquierda a abajo derecha' : next.dir === 'dl' ? 'Diagonal: arriba derecha a abajo izquierda' : '';
+  return (
+    <>
+      <div className="sword-top">
+        <div className="score"><b>{run.score.toLocaleString('es')}</b><span>{stage.name}</span></div>
+        <div className="cuts">{run.cuts} cortes<Bar v={Math.min(1, t / run.duration)} /></div>
+        <div className={`mult x${run.multiplier}`}><b>×{run.multiplier}</b><span>Combo {run.combo}</span></div>
+      </div>
+      {t < first - stage.approach && <div className="big"><h2>{Math.max(1, Math.ceil(first - stage.approach - t))}</h2><p>{spec.style === 'dual' ? 'Rojo con la izquierda, azul con la derecha' : spec.style === 'two' ? 'Junta las manos en la empuñadura' : 'La espada va en tu mano buena'}</p></div>}
+      {cue && <div className="cue">{cue}</div>}
       <Fit session={session} />
     </>
   );

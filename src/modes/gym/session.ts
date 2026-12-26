@@ -4,7 +4,7 @@ import { comboCount, comboSteps, EXERCISES, type Block, type ComboStep } from '.
 
 export type GymEvent =
   | { e: 'block'; block: Block } | { e: 'rep'; n: number } | { e: 'impact'; hand: Hand; power: number }
-  | { e: 'combo' } | { e: 'comboStep' } | { e: 'form'; hint: FormHint } | { e: 'tick'; n: number } | { e: 'cheer'; text: string } | { e: 'over' };
+  | { e: 'combo' } | { e: 'comboStep' } | { e: 'beat' } | { e: 'form'; hint: FormHint } | { e: 'tick'; n: number } | { e: 'cheer'; text: string } | { e: 'over' };
 
 export const FORM_TEXT: Record<FormHint, string> = {
   'squat-bend': 'Baja la cadera, no solo la espalda',
@@ -78,7 +78,9 @@ export class GymSession {
   }
 
   private nextCombo() {
-    this.combo = comboSteps(this.comboIndex++ % comboCount, this.stance);
+    // En la clase, cada ronda añade combinaciones más largas.
+    const open = this.block.round ? Math.min(comboCount, 1 + this.block.round * 2) : comboCount;
+    this.combo = comboSteps(this.comboIndex++ % open, this.stance);
     this.comboAt = 0;
   }
 
@@ -137,6 +139,13 @@ export class GymSession {
       this.events.push({ e: 'combo' });
       this.nextCombo();
     }
+  }
+
+  /** Golpe de la combinación dado a tiempo con la música. */
+  onBeat() {
+    if (this.block.kind !== 'work' || this.block.exercise !== 'combos') return;
+    this.score += 6;
+    this.events.push({ e: 'beat' });
   }
 
   update(dt: number) {

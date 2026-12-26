@@ -22,7 +22,8 @@ export type WireMessage =
   | { t: 'pong'; at: number };
 
 export interface RtcData { sdp?: RTCSessionDescriptionInit; ice?: RTCIceCandidateInit }
-export interface CatalogMode { id: string; name: string; items: { id: string; name: string; note?: string; off?: boolean }[]; options?: CatalogOption[] }
+export interface CatalogItem { id: string; name: string; note?: string; off?: boolean; /** Estrellas ganadas (0-3), si el modo las da. */ stars?: number; /** Récord de puntos. */ record?: number; /** Ya superado. */ done?: boolean; /** Lo siguiente que toca. */ next?: boolean }
+export interface CatalogMode { id: string; name: string; text?: string; items: CatalogItem[]; options?: CatalogOption[] }
 export interface CatalogOption { id: string; name: string; value: string; values: { v: string; name: string }[] }
 
 export type NavAction = 'up' | 'down' | 'left' | 'right' | 'ok' | 'back' | 'pause';

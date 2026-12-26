@@ -7,6 +7,8 @@ import { WORLDS } from '../../modes/adventure/worlds';
 import { CHAMPIONSHIPS, opponent, OPPONENTS } from '../../modes/boxing/opponents';
 import { EXERCISES, type ExerciseId, type Focus } from '../../modes/gym/routine';
 import { LEVELS, type Level } from '../../modes/rhythm/chart';
+import type { SwordStyle } from '../../modes/sword/blade';
+import { STAGES, SWORD_STYLES } from '../../modes/sword/run';
 import { app, go } from '../app';
 import { useMenuScene } from '../MenuScene';
 import { Btn, Choice, useMenu } from '../nav';
@@ -100,7 +102,7 @@ export function RhythmMenu() {
   );
 }
 
-const FOCUS: { v: Focus; name: string }[] = [{ v: 'mixto', name: 'Completo' }, { v: 'boxeo', name: 'Boxeo' }, { v: 'cardio', name: 'Cardio' }, { v: 'piernas', name: 'Piernas' }];
+const FOCUS: { v: Focus; name: string }[] = [{ v: 'mixto', name: 'Completo' }, { v: 'boxeo', name: 'Boxeo' }, { v: 'cardio', name: 'Cardio' }, { v: 'piernas', name: 'Piernas' }, { v: 'fitboxing', name: 'Clase de fitboxing' }];
 const PICKS: ExerciseId[] = ['saco', 'combos', 'pera', 'dianas', 'sentadillas', 'rodillas', 'carrera', 'brazos', 'esquivas'];
 
 export function GymMenu() {
@@ -126,7 +128,7 @@ export function GymMenu() {
           </div>
         )}
         <Btn className="main" disabled={own && !custom.length}
-          onClick={() => launch({ mode: 'gym', kind: 'routine', minutes, focus: own ? 'mixto' : focus, custom: own ? custom : undefined })}>Empezar {minutes} minutos</Btn>
+          onClick={() => launch({ mode: 'gym', kind: 'routine', minutes, focus: own ? 'mixto' : focus, custom: own ? custom : undefined })}>{focus === 'fitboxing' ? `Empezar la clase de ${minutes} minutos` : `Empezar ${minutes} minutos`}</Btn>
       </section>
       <section className="panel free">
         <h2>Práctica libre</h2>
@@ -188,6 +190,42 @@ export function AdventureMenu() {
         <Btn onClick={() => setShop(!shop)}>{shop ? 'Ver mundos' : 'Equipamiento'}</Btn>
         <Btn onClick={home}>Volver</Btn>
       </nav>
+    </main>
+  );
+}
+
+/** Estrellas de cada escenario de la espada, guardadas junto a las de los mundos. */
+export const swordKey = (stage: string) => `espada-${stage}`;
+export const stageOpen = (stars: Record<string, number>, i: number) => i === 0 || (stars[swordKey(STAGES[i - 1].id)] ?? 0) > 0;
+
+export function SwordMenu() {
+  const p = useStore(save, (s) => s.profile);
+  const [style, setStyle] = useState<SwordStyle>('two');
+  useMenuScene();
+  useMenu(home);
+  return (
+    <main className="screen sword">
+      <TopBar title="Senda del Bambú" />
+      <section className="worlds">
+        {STAGES.map((st, i) => {
+          const open = stageOpen(p.stars, i);
+          const stars = p.stars[swordKey(st.id)] ?? 0;
+          const best = p.songs[`espada:${st.id}`];
+          return (
+            <button key={st.id} type="button" data-nav={open && !stars ? 'first' : ''} disabled={!open} className={`world senda ${st.id}`}
+              onClick={() => launch({ mode: 'sword', stage: st.id, style })}>
+              <span className="world-txt"><strong>{st.name}</strong><span>{open ? st.text : `Supera ${STAGES[i - 1].name}`}</span>
+                {stars > 0 && <b aria-label={`${stars} estrellas de 3`}>{'★'.repeat(stars)}{'☆'.repeat(3 - stars)}</b>}
+                {best ? <small>Récord {best.toLocaleString('es')}</small> : null}</span>
+            </button>
+          );
+        })}
+      </section>
+      <section className="panel">
+        <Choice label="Espada" hint={SWORD_STYLES.find((x) => x.v === style)!.text} value={style} onChange={setStyle} options={SWORD_STYLES.map((x) => ({ v: x.v, name: x.name }))} />
+        <p className="note">Vale la mano vacía o algo ligero: un paraguas cerrado, un tubo de cartón o un churro de piscina. Deja espacio libre alrededor y lejos de la tele.</p>
+      </section>
+      <nav className="row"><Btn onClick={home}>Volver</Btn></nav>
     </main>
   );
 }

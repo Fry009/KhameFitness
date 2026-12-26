@@ -1,7 +1,7 @@
 import type { Look } from '../characters/looks';
 import type { PunchType } from '../pose/types';
 
-export type ModeId = 'boxing' | 'rhythm' | 'gym' | 'adventure';
+export type ModeId = 'boxing' | 'rhythm' | 'gym' | 'adventure' | 'sword';
 export type Intensity = 'suave' | 'media' | 'alta';
 
 export interface Counters {

@@ -97,7 +97,7 @@ export class Tracker {
       stream.getVideoTracks()[0].onended = () => {
         if (run !== this.run) return;
         // La app suelta el gran angular al salir de ella: al volver se abre otra vez.
-        if (facing === 'wide' && performance.now() - openedAt > 3000) this.resume(run);
+        if ((facing === 'wide' || facing === 'wideFront') && performance.now() - openedAt > 3000) this.resume(run);
         else this.state.set({ camera: 'failed' });
       };
       video.srcObject = stream;

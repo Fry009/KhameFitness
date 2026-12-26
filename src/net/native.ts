@@ -32,7 +32,7 @@ export function shareTv(): string | null {
   }
 }
 /** Gran angular que abre la propia app; `key` autoriza a leer su imagen. */
-export function nativeWide(): { zoom: number; key: string } | null {
+export function nativeWide(): { zoom: number; front?: number; key: string } | null {
   try {
     return JSON.parse(native?.wideCamera?.() ?? 'null');
   } catch {

@@ -22,11 +22,12 @@ export const SONGS: Song[] = [
   { id: 'orbita', name: 'Órbita KO', bpm: 140, style: 'drumbass', root: 41, chords: [0, 3, 5, 4], sections: [0, 1, 2, 3, 1, 2, 3, 3, 2, 1, 3, 3, 3, 0], seed: 53 },
 ];
 
-export const BACKGROUND: Record<'menu' | 'fight' | 'gym' | 'adventure' | 'calm', Song> = {
+export const BACKGROUND: Record<'menu' | 'fight' | 'gym' | 'adventure' | 'calm' | 'sword', Song> = {
   menu: { id: 'menu', name: '', bpm: 96, style: 'latin', root: 45, chords: [0, 5, 3, 4], sections: [1], seed: 5 },
   fight: { id: 'fight', name: '', bpm: 116, style: 'house', root: 40, chords: [0, 0, 5, 6], sections: [1, 2, 2, 2], seed: 7 },
   gym: { id: 'gym', name: '', bpm: 124, style: 'house', root: 45, chords: [0, 3, 5, 4], sections: [1, 2, 1, 2], seed: 9 },
   adventure: { id: 'adventure', name: '', bpm: 118, style: 'synthwave', root: 48, chords: [0, 2, 5, 6], sections: [1, 2, 2, 1], seed: 13 },
+  sword: { id: 'sword', name: '', bpm: 112, style: 'synthwave', root: 50, chords: [0, 3, 5, 3], sections: [1, 2, 2, 1, 3, 3], seed: 29 },
   calm: { id: 'calm', name: '', bpm: 72, style: 'ambient', root: 45, chords: [0, 5, 2, 6], sections: [0], seed: 17 },
 };
 

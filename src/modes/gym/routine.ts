@@ -5,7 +5,7 @@ import type { Hand, PunchType } from '../../pose/types';
 export type ExerciseId =
   | 'saco' | 'combos' | 'pera' | 'dianas' | 'sentadillas' | 'rodillas' | 'marcha' | 'carrera' | 'brazos' | 'esquivas'
   | 'respirar' | 'estirar';
-export type Focus = 'mixto' | 'boxeo' | 'cardio' | 'piernas';
+export type Focus = 'mixto' | 'boxeo' | 'cardio' | 'piernas' | 'fitboxing';
 
 export interface Exercise {
   id: ExerciseId;
@@ -32,18 +32,24 @@ export const EXERCISES: Record<ExerciseId, Exercise> = {
   estirar: { id: 'estirar', name: 'Estiramiento lateral', cue: 'Inclínate despacio a cada lado', unit: '', pace: 0, station: 'suelo' },
 };
 
-export interface Block { kind: 'work' | 'rest'; exercise: ExerciseId; seconds: number; stage: 'calentamiento' | 'principal' | 'calma' }
+export interface Block {
+  kind: 'work' | 'rest'; exercise: ExerciseId; seconds: number; stage: 'calentamiento' | 'principal' | 'calma';
+  /** En la clase de fitboxing: ronda de este bloque y cuántas hay. */
+  round?: number; rounds?: number;
+}
 
 const POOLS: Record<Focus, ExerciseId[]> = {
   mixto: ['combos', 'sentadillas', 'saco', 'rodillas', 'pera', 'esquivas', 'dianas', 'carrera'],
   boxeo: ['combos', 'saco', 'dianas', 'pera', 'esquivas', 'saco'],
   cardio: ['carrera', 'pera', 'rodillas', 'brazos', 'saco', 'marcha'],
   piernas: ['sentadillas', 'rodillas', 'marcha', 'sentadillas', 'esquivas', 'carrera'],
+  fitboxing: ['combos', 'rodillas', 'combos', 'sentadillas'],
 };
 const WORK: Record<Intensity, number> = { suave: 35, media: 45, alta: 50 };
 
 /** Rutina que dura exactamente los minutos pedidos, con calentamiento y vuelta a la calma. */
 export function buildRoutine(minutes: number, focus: Focus, intensity: Intensity, rest: number, custom?: ExerciseId[]): Block[] {
+  if (focus === 'fitboxing' && !custom?.length) return buildFitboxing(minutes, intensity);
   const total = minutes * 60;
   const warm = Math.round(total * 0.14);
   const cool = Math.round(total * 0.1);
@@ -100,3 +106,42 @@ export const comboSteps = (i: number, stance: 'orthodox' | 'southpaw'): ComboSte
   }));
 export const comboCount = COMBOS.length;
 export const targetRand = seeded(77);
+
+const CARDIO: ExerciseId[] = ['rodillas', 'sentadillas', 'esquivas', 'carrera'];
+const ROUND_COMBOS: Record<Intensity, number> = { suave: 40, media: 50, alta: 55 };
+
+/**
+ * Clase de fitboxing: calentamiento, rondas de combinaciones al ritmo de la música con un arreón de cardio
+ * entre medias, y vuelta a la calma. Dura exactamente los minutos pedidos.
+ */
+export function buildFitboxing(minutes: number, intensity: Intensity): Block[] {
+  const total = minutes * 60;
+  const warm = Math.round(total * 0.12);
+  const cool = Math.round(total * 0.08);
+  const blocks: Block[] = [];
+  const split = (ids: ExerciseId[], secs: number, stage: Block['stage']) => {
+    const each = Math.floor(secs / ids.length);
+    ids.forEach((exercise, i) => blocks.push({ kind: 'work', exercise, stage, seconds: i === ids.length - 1 ? secs - each * (ids.length - 1) : each }));
+  };
+  split(['marcha', 'brazos'], warm, 'calentamiento');
+  const main = total - warm - cool;
+  const cardio = 20, rest = 12;
+  const per = ROUND_COMBOS[intensity] + cardio + rest;
+  const rounds = Math.max(2, Math.floor((main + rest) / per));
+  // Lo que sobra se reparte entre las combinaciones: es el corazón de la clase.
+  const combos = Math.floor((main - rounds * cardio - (rounds - 1) * rest) / rounds);
+  let used = 0;
+  for (let r = 1; r <= rounds; r++) {
+    const last = r === rounds;
+    const c = last ? main - used - cardio : combos;
+    blocks.push({ kind: 'work', exercise: 'combos', stage: 'principal', seconds: c, round: r, rounds });
+    blocks.push({ kind: 'work', exercise: CARDIO[(r - 1) % CARDIO.length], stage: 'principal', seconds: cardio, round: r, rounds });
+    used += c + cardio;
+    if (!last) {
+      blocks.push({ kind: 'rest', exercise: 'combos', stage: 'principal', seconds: rest, round: r + 1, rounds });
+      used += rest;
+    }
+  }
+  split(['estirar', 'respirar'], cool, 'calma');
+  return blocks;
+}

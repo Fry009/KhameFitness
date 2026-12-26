@@ -33,7 +33,8 @@
 .linkdot::before { content: ''; display: inline-block; width: .6em; height: .6em; margin-right: .45em; border-radius: 50%; background: var(--dim); }
 .linkdot.ok::before { background: var(--mint); } .linkdot.wait::before { background: var(--gold); }
 
-.modes { display: grid; grid-template-columns: repeat(2, 13.6rem); grid-auto-rows: 9.4rem; grid-gap: 1rem; }
+.modes { display: grid; grid-template-columns: repeat(2, 13.6rem); grid-auto-rows: 7.9rem; grid-gap: .9rem; }
+.mode.sword { grid-column: span 2; background: linear-gradient(100deg, #2f7d4f, #164a35); } .mode.sword svg { width: 4.2rem; height: 4.2rem; right: 1.2rem; }
 .mode { border: 0; border-radius: 1.1rem; padding: 1.1rem; text-align: left; display: flex; flex-direction: column; justify-content: flex-end; cursor: pointer; }
 .mode strong { font-size: 1.75rem; } .mode span { margin-top: .4rem; font-weight: 550; font-size: .92rem; }
 .mode { color: #fff; box-shadow: inset 0 .16rem 0 rgba(255, 255, 255, .45), 0 .35rem 1rem rgba(35, 90, 140, .28); }
@@ -156,7 +157,7 @@
 .wipe { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 8; overflow: hidden; pointer-events: none; }
 .wipe i { position: absolute; top: -10%; bottom: -10%; left: -30%; width: 160%; transform: translateX(-125%) skewX(-14deg); animation: wipe .86s cubic-bezier(.6, 0, .35, 1) forwards; background: #1f5fd6; }
 .wipe i:nth-child(2) { animation-delay: .04s; background: #ffc531; } .wipe i:nth-child(3) { animation-delay: .08s; background: #e5383b; }
-.wipe.rhythm i:nth-child(3) { background: #7550e0; } .wipe.gym i:nth-child(3) { background: #14887a; } .wipe.adventure i:nth-child(3) { background: #3fae52; } .wipe.menu i:nth-child(3) { background: #3f9bf0; }
+.wipe.rhythm i:nth-child(3) { background: #7550e0; } .wipe.gym i:nth-child(3) { background: #14887a; } .wipe.adventure i:nth-child(3) { background: #3fae52; } .wipe.menu i:nth-child(3) { background: #3f9bf0; } .wipe.sword i:nth-child(3) { background: #2f7d4f; }
 @keyframes wipe { 0% { transform: translateX(-125%) skewX(-14deg); } 32%, 48% { transform: translateX(0) skewX(-14deg); } 100% { transform: translateX(125%) skewX(-14deg); } }
 
 .mode strong, .mode span { position: relative; } .mode.rhythm strong, .mode.adventure strong { max-width: 8.6rem; }
@@ -169,3 +170,16 @@
 .ready { background: none; text-align: center; } .ready h1 { font-size: 3rem; text-shadow: 0 0 .8rem #fff, 0 0 1.6rem #fff; } .ready .row { justify-content: center; }
 .ready-count { font-size: 11rem; line-height: 1; font-weight: 900; font-stretch: 125%; color: #fff; -webkit-text-stroke: .3rem var(--red); text-shadow: 0 .5rem 1.4rem rgba(15, 50, 90, .45); position: absolute; right: 9%; top: 30%; animation: beat .5s cubic-bezier(.2, 1.5, .4, 1); }
 @keyframes beat { from { transform: scale(1.7); opacity: 0; } }
+/* Senda del Bambú: cañas dibujadas con degradados, una luz distinta en cada escenario */
+.sword.screen { background: rgba(240, 249, 255, .84); }
+.senda.bosque { background: repeating-linear-gradient(90deg, transparent 0 2.1rem, #5f9a35 2.1rem 2.6rem, #8cc152 2.6rem 2.75rem, transparent 2.75rem 4.4rem), linear-gradient(#d8f0c4, #8fbf6a); }
+.senda.templo { background: repeating-linear-gradient(90deg, transparent 0 1.6rem, #4d7f3a 1.6rem 2.05rem, transparent 2.05rem 3.3rem), radial-gradient(circle at 70% 30%, #fff4d6 0 2.2rem, transparent 2.3rem), linear-gradient(#e7e2d2, #9fb08a); }
+.senda.tormenta { background: repeating-linear-gradient(80deg, transparent 0 1.2rem, #2f5a2a 1.2rem 1.6rem, transparent 1.6rem 2.4rem), linear-gradient(#5a6f78, #263b33); }
+.world-txt small { display: block; font-size: .8rem; color: var(--dim); }
+.panel .note { margin-top: .8rem; font-size: .9rem; color: var(--dim); max-width: 40rem; }
+/* Marcador de la espada */
+.sword-top { position: absolute; top: 2rem; left: 3.2rem; right: 3.2rem; display: grid; grid-template-columns: 1fr 22rem 1fr; align-items: center; grid-gap: 1.2rem; }
+.sword-top .score b { font-size: 2.4rem; } .sword-top .score span { display: block; font-weight: 650; }
+.sword-top .mult { text-align: right; } .sword-top .mult b { font-size: 2.2rem; } .sword-top .mult span { display: block; }
+.sword-top .cuts { text-align: center; font-weight: 700; } .sword-top .cuts .bar { margin-top: .35rem; }
+.hud.sword .big p { font-size: 1.5rem; }

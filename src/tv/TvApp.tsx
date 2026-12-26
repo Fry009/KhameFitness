@@ -13,7 +13,7 @@ import { announceScreen, useConnection } from './connection';
 import { Play } from './Play';
 import { AvatarScreen, ProgressScreen, SettingsScreen } from './screens/Profile';
 import { Home } from './screens/Home';
-import { AdventureMenu, BoxingMenu, GymMenu, RhythmMenu } from './screens/Modes';
+import { AdventureMenu, BoxingMenu, GymMenu, RhythmMenu, SwordMenu } from './screens/Modes';
 import { Pair } from './screens/Pair';
 import { Ready } from './screens/Ready';
 import { Results } from './screens/Results';
@@ -23,7 +23,7 @@ import './tv.css';
 
 const TITLES: Record<Screen['id'], string> = {
   pair: 'Conexión', tutorial: 'Tutorial', home: 'Menú principal', boxing: MODE_NAMES.boxing, rhythm: MODE_NAMES.rhythm, gym: MODE_NAMES.gym,
-  adventure: MODE_NAMES.adventure, avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', ready: 'Preparados', play: 'Jugando', results: 'Resultados',
+  adventure: MODE_NAMES.adventure, sword: MODE_NAMES.sword, avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', ready: 'Preparados', play: 'Jugando', results: 'Resultados',
 };
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -85,6 +85,7 @@ function Current({ screen }: { screen: Screen }) {
     case 'rhythm': return <RhythmMenu />;
     case 'gym': return <GymMenu />;
     case 'adventure': return <AdventureMenu />;
+    case 'sword': return <SwordMenu />;
     case 'avatar': return <AvatarScreen />;
     case 'progress': return <ProgressScreen />;
     case 'settings': return <SettingsScreen />;

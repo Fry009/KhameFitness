@@ -127,7 +127,7 @@ public final class MainActivity extends GameActivity {
         if (cameraKey.equals(headers.get("x-key")) && mayUseCamera()) {
             wideConn = conn;
             try {
-                wide.stream(conn, () -> getWindowManager().getDefaultDisplay().getRotation() * 90);
+                wide.stream(conn, () -> getWindowManager().getDefaultDisplay().getRotation() * 90, "front".equals(headers.get("x-lens")));
                 return;
             } catch (IOException e) {
                 status = "503 Unavailable";
@@ -264,10 +264,11 @@ public final class MainActivity extends GameActivity {
             };
         }
 
-        /** Gran angular disponible: {"zoom":0.6,"key":"…"}, o null. */
+        /** Gran angular disponible: {"zoom":0.6,"front":0.8,"key":"…"} (0 si falta en ese lado), o null. */
         @JavascriptInterface public String wideCamera() {
             double zoom = wide.zoom();
-            return zoom == 0 ? "null" : String.format(Locale.ROOT, "{\"zoom\":%.1f,\"key\":\"%s\"}", zoom, cameraKey);
+            double front = wide.frontZoom();
+            return zoom == 0 && front == 0 ? "null" : String.format(Locale.ROOT, "{\"zoom\":%.1f,\"front\":%.1f,\"key\":\"%s\"}", zoom, front, cameraKey);
         }
 
         @JavascriptInterface public void playHere() {
