@@ -15,5 +15,5 @@ export const MODE_TEXT: Record<string, string> = {
   rhythm: 'Pega al compás de la música',
   gym: 'Rutinas de 5 a 30 minutos',
   adventure: 'Corre por seis mundos',
-  sword: 'Corta bambú con tu espada',
+  sword: 'Corta fruta con tu espada',
 };

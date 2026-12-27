@@ -60,7 +60,7 @@ export default function PhoneApp() {
 
 interface CastInfo { on: boolean; fps: number; lag: number }
 /** El juego entero corre aquí, en miniatura, y se emite a la tele: ella solo enseña la imagen. */
-function Cast({ port, on, onState }: { port: string; on: boolean; onState: (s: CastInfo) => void }) {
+function Cast({ port, on, seen, onState }: { port: string; on: boolean; seen: boolean; onState: (s: CastInfo) => void }) {
   useEffect(() => {
     const hear = (e: MessageEvent) => { if (e.origin === location.origin && e.data?.cast) onState(e.data.cast); };
     addEventListener('message', hear);
@@ -69,14 +69,15 @@ function Cast({ port, on, onState }: { port: string; on: boolean; onState: (s: C
   return (
     <div className="ph-cast">
       <div><iframe src={`/?emite=${port}`} title="Lo que se ve en la tele" allow="autoplay" tabIndex={-1} />{on && <b>En la tele</b>}</div>
-      <p>El juego sale de este móvil: no cambies de app ni apagues la pantalla.</p>
+      {/* Antes de conectar ya lo dice la tarjeta de pasos: aquí sobraría. */}
+      {seen && <p>El juego sale de este móvil: no cambies de app ni apagues la pantalla.</p>}
     </div>
   );
 }
 
-function Frame({ children, status, cast }: { children: ReactNode; status?: ReactNode; cast?: ReactNode }) {
+function Frame({ children, status, cast, menu }: { children: ReactNode; status?: ReactNode; cast?: ReactNode; menu?: boolean }) {
   return (
-    <main className="ph">
+    <main className={`ph ${menu ? 'menu' : ''}`}>
       <header className="ph-top">
         <strong className="ph-brand">KhameBox</strong>
         {status}
@@ -268,9 +269,12 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
           rtt = performance.now() - m.at;
           setLatency(Math.round(rtt / 2));
         } else if (m.t === 'screen') {
-          setTitle(m.title);
-          // Al acabar la partida se vuelve a ofrecer el menú.
-          if (m.title === 'Resultados') setChoosing(true);
+          // Al acabar o dejar la partida se vuelve a ofrecer el menú.
+          setTitle((prev) => {
+            const inGame = (t: string | null) => t === 'Jugando' || t === 'Pausa' || t === 'No te veo';
+            if (m.title === 'Resultados' || (inGame(prev) && !inGame(m.title) && m.title !== 'Preparados')) setChoosing(true);
+            return m.title;
+          });
         } else if (m.t === 'catalog') setModes(m.modes);
         tracker.onMessage(m);
       },
@@ -301,7 +305,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const label = state === 'ok' ? share ? `En la tele${tv.fps ? ` · ${tv.fps} fps · ${tv.lag} ms` : ''}` : `Conectado${latency === null ? '' : ` · ${latency} ms`}` : state === 'wait' ? 'Esperando a la TV' : 'Reconectando…';
   const status = <span className={`ph-link ${state}`} role="status">{label}</span>;
 
-  const cast = share && <Cast port={share.split(':')[1]} on={tv.on} onState={onCast} />;
+  const cast = share && <Cast port={share.split(':')[1]} on={tv.on} seen={tv.seen} onState={onCast} />;
 
   if (link === 'no-room' || link === 'replaced') {
     return (
@@ -315,7 +319,8 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
     );
   }
   if (share && !tv.seen) return <Frame status={status} cast={cast}><ShareCard url={share} onLeave={onLeave} /></Frame>;
-  const playing = title === 'Jugando';
+  const paused = title === 'Pausa' || title === 'No te veo';
+  const playing = title === 'Jugando' || paused;
   const menu = choosing && peer && modes.length > 0 && !playing;
   const choose = (mode: string, item: string, name: string) => {
     tracker.link?.send({ t: 'choose', mode, item, opts: opts[mode] });
@@ -328,7 +333,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const retry = () => (native ? void tracker.start() : location.assign(`/movil?sala=${room}`));
   const help = CAMERA_HELP[camera];
   return (
-    <Frame status={status} cast={cast}>
+    <Frame status={status} cast={cast} menu={menu}>
       {menu && <Chooser modes={modes} opts={opts} onOption={(mode, id, v) => setOpts({ ...opts, [mode]: { ...opts[mode], [id]: v } })} onPick={choose} onClose={() => setChoosing(false)} />}
       <section hidden={menu} className={`ph-view ${camera === 'on' ? 'live' : ''} ${share && playing && cal.done ? 'lean' : ''}`}>
         <video ref={video} playsInline muted className={selfie ? 'mirror' : ''} />
@@ -349,45 +354,49 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
               : camera !== 'starting' && (
                 <>
                   <button className="ph-main" onClick={() => tracker.start()}>Activar cámara</button>
-                  {zoom && (facing === 'wide'
-                    ? <button onClick={() => pick('user')}>Usar la cámara frontal</button>
-                    : <button onClick={() => pick('wide')}>Usar gran angular {wideName}</button>)}
-                  {front && facing !== 'wideFront' && <button onClick={() => pick('wideFront')}>Frontal alejada {frontName}: cabes desde más cerca</button>}
-                  {zoom && <p className="ph-tip">Con el gran angular cabes entero desde más cerca. Pon el móvil con la cámara de atrás mirando hacia ti y sigue el encuadre en la TV.</p>}
+                  {(zoom || front) && <p className="ph-tip">¿Poco espacio? Abajo, en «Cámara», elige {[front && `Frontal ${frontName}`, zoom && `Trasera ${wideName}`].filter(Boolean).join(' o ')}: cabes entero desde más cerca.</p>}
                 </>
               )}
           </div>
         )}
       </section>
       <section hidden={menu} className="ph-pad">
-        {!playing && modes.length > 0 && peer && <button className="ph-main" onClick={() => setChoosing(true)}>{picked ? 'Elegir otro juego' : 'Elegir juego'}</button>}
-        {native && state !== 'ok' && <button onClick={onLeave}>Elegir otra TV</button>}
-        {title && <p className="ph-title">En la TV: {title}</p>}
-        <div className="ph-remote">
-          <button className="up" aria-label="Arriba" onClick={() => nav('up')} />
-          <button className="left" aria-label="Izquierda" onClick={() => nav('left')} />
-          <button className="ok" onClick={() => nav('ok')}>OK</button>
-          <button className="right" aria-label="Derecha" onClick={() => nav('right')} />
-          <button className="down" aria-label="Abajo" onClick={() => nav('down')} />
+        {state !== 'ok' && <p className="ph-alert" role="alert">{state === 'off' ? 'Sin conexión. Comprueba la WiFi o el cable; seguimos intentándolo.' : share ? 'La tele se ha desconectado. Vuelve a abrir la dirección en su navegador.' : 'Abre KhameBox en la TV o en el PC. El móvil se conectará solo.'}</p>}
+        {native && state !== 'ok' && <button onClick={onLeave}>Elegir otra pantalla</button>}
+        {paused
+          ? <button className="ph-main" onClick={() => nav('back')}>Seguir</button>
+          : playing
+          ? <button className="ph-main" onClick={() => nav('pause')}>Pausa</button>
+          : peer && (modes.length > 0
+            ? <button className="ph-main" onClick={() => setChoosing(true)}>{picked ? 'Elegir otro juego' : 'Elegir juego'}</button>
+            : <p className="ph-wait">Cargando los juegos de la TV…</p>)}
+        {title && <p className="ph-title">En la TV: <b>{title}</b></p>}
+        <div className="ph-remote" role="group" aria-label="Mando">
+          <button className="up" aria-label="Arriba" disabled={!peer} onClick={() => nav('up')} />
+          <button className="left" aria-label="Izquierda" disabled={!peer} onClick={() => nav('left')} />
+          <button className="ok" disabled={!peer} onClick={() => nav('ok')}>OK</button>
+          <button className="right" aria-label="Derecha" disabled={!peer} onClick={() => nav('right')} />
+          <button className="down" aria-label="Abajo" disabled={!peer} onClick={() => nav('down')} />
+          <button className="back" disabled={!peer} onClick={() => nav('back')}>Volver</button>
         </div>
-        <div className="ph-row">
-          <button onClick={() => nav('back')}>Volver</button>
-          <button onClick={() => nav('pause')}>Pausa</button>
-        </div>
-        <div className="ph-row small">
-          <button disabled={camera !== 'on'} onClick={() => tracker.recalibrate()}>Recalibrar</button>
-          {(['user', ...(front ? ['wideFront' as const] : []), 'environment', ...(zoom ? ['wide' as const] : [])] as const).map((lens) => (
-            <button key={lens} disabled={camera === 'starting'} aria-pressed={facing === lens} onClick={() => pick(lens)}>
-              {lens === 'user' ? 'Frontal' : lens === 'wideFront' ? `Frontal ${frontName}` : lens === 'environment' ? 'Trasera' : wideName}
-            </button>
-          ))}
+        <div className="ph-lens" role="group" aria-label="Cámara del móvil">
+          <span>Cámara del móvil</span>
+          <div className="ph-row small">
+            {/* Jugando no se cambia de lente: un toque sin querer cortaría la partida. */}
+            {!playing && (['user', ...(front ? ['wideFront' as const] : []), 'environment', ...(zoom ? ['wide' as const] : [])] as const).map((lens) => (
+              <button key={lens} disabled={camera === 'starting'} aria-pressed={facing === lens} onClick={() => pick(lens)}>
+                {lens === 'user' ? 'Frontal' : lens === 'wideFront' ? `Frontal ${frontName}` : lens === 'environment' ? 'Trasera' : `Trasera ${wideName}`}
+              </button>
+            ))}
+            <button className="cal" disabled={camera !== 'on'} onClick={() => tracker.recalibrate()}>Recalibrar</button>
+          </div>
         </div>
       </section>
     </Frame>
   );
 }
 
-/** Esqueleto sobre la vista previa, dibujado con la misma escala que `object-fit: cover`. */
+/** Esqueleto sobre la vista previa, dibujado con la misma escala que `object-fit: contain`. */
 function Skeleton({ tracker, mirror }: { tracker: Tracker; mirror: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -405,7 +414,7 @@ function Skeleton({ tracker, mirror }: { tracker: Tracker; mirror: boolean }) {
       canvas.height = h;
       if (!f) return;
       const c = canvas.getContext('2d')!;
-      const s = Math.max(w / f.aspect, h);
+      const s = Math.min(w / f.aspect, h);
       const x = (i: number) => {
         const v = w / 2 + (f.image[i * 4] - 0.5) * s * f.aspect;
         return mirror ? w - v : v;

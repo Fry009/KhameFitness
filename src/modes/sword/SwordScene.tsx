@@ -13,15 +13,13 @@ import { save } from '../../fitness/db';
 import { useGameLoop, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
 import { BLADE, type Blades, type Sword } from './blade';
-import { CUT_Z, FAR_Z, type Bamboo, type SwordRun } from './run';
+import { at, FLOOR, FRUIT_Z, GRAVITY, type Fruit, type FruitKind, type SwordRun } from './run';
 
 export const LEFT = '#ff4d5a';
 export const RIGHT = '#3d8bff';
 const STEEL = '#eef6ff';
-const FOG = '#d9ead2';
-const SLOTS = 14;
-const PIECES = 10;
-const RADIUS = 0.07;
+const FOG = '#e3efd9';
+const SLOTS = 18;
 const TRAIL = 12;
 /** Tono de la hoja: cada espada el de su mano; a dos manos, acero. */
 const tint = (s: Sword) => (s.hand === 'L' ? LEFT : s.hand === 'R' ? RIGHT : '#9fe8ff');
@@ -53,24 +51,10 @@ function useBambooTexture() {
   }, []);
 }
 
-/** El bosque de alrededor: se mueve hacia el jugador, que camina entre las cañas. */
-function Forest({ run, clock, texture }: { run: SwordRun; clock: { t: number }; texture: THREE.Texture }) {
+/** Bambú quieto alrededor: decorado, no se mueve. */
+function Grove({ texture }: { texture: THREE.Texture }) {
   const ref = useRef<THREE.InstancedMesh>(null);
-  const leaves = useRef<THREE.InstancedMesh>(null);
-  const COUNT = 240;
-  const LEAVES = 260;
-  const SPAN = 70;
-  const stalks = useMemo(() => {
-    const r = seeded(91);
-    return Array.from({ length: COUNT }, () => {
-      const side = r() < 0.5 ? -1 : 1;
-      return { x: side * (2.1 + r() ** 1.6 * 13), z: r() * SPAN, h: 6 + r() * 7, w: 0.6 + r() * 1.4, lean: (r() - 0.5) * 0.08, spin: r() * 6 };
-    });
-  }, []);
-  const litter = useMemo(() => {
-    const r = seeded(7);
-    return Array.from({ length: LEAVES }, () => ({ x: (r() - 0.5) * 9, z: r() * SPAN, a: r() * 6, s: 0.08 + r() * 0.12, c: r() }));
-  }, []);
+  const COUNT = 150;
   const mat = useMemo(() => {
     const t = texture.clone();
     t.repeat.set(1, 18);
@@ -78,55 +62,57 @@ function Forest({ run, clock, texture }: { run: SwordRun; clock: { t: number }; 
     return new THREE.MeshLambertMaterial({ map: t });
   }, [texture]);
   useEffect(() => () => mat.dispose(), [mat]);
-  const o = useMemo(() => new THREE.Object3D(), []);
   useEffect(() => {
-    const m = leaves.current!;
-    const tones = ['#c7a44a', '#9bb04a', '#7d9a3c', '#d6b960'].map((c) => new THREE.Color(c));
-    litter.forEach((l, i) => m.setColorAt(i, tones[Math.floor(l.c * tones.length)]));
-    m.instanceColor!.needsUpdate = true;
-  }, [litter]);
-  useFrame(() => {
-    const walked = clock.t * run.speed * 0.35;
-    stalks.forEach((s, i) => {
-      const z = 4 - ((s.z + walked) % SPAN);
-      o.position.set(s.x, s.h / 2 - 0.05, z);
-      o.rotation.set(s.lean, s.spin, s.lean * 0.6);
-      o.scale.set(s.w, s.h, s.w);
+    const r = seeded(91);
+    const o = new THREE.Object3D();
+    for (let i = 0; i < COUNT; i++) {
+      // En arco detrás y a los lados, dejando libre el sitio donde vuela la fruta.
+      const a = (r() - 0.5) * Math.PI * 1.35;
+      const d = 5 + r() ** 1.5 * 9;
+      const h = 6 + r() * 7;
+      const w = 0.6 + r() * 1.4;
+      o.position.set(Math.sin(a) * d * 1.3, h / 2 - 0.05, -Math.cos(a) * d - 0.5);
+      o.rotation.set((r() - 0.5) * 0.08, r() * 6, (r() - 0.5) * 0.06);
+      o.scale.set(w, h, w);
       o.updateMatrix();
       ref.current!.setMatrixAt(i, o.matrix);
-    });
+    }
     ref.current!.instanceMatrix.needsUpdate = true;
-    litter.forEach((l, i) => {
-      o.position.set(l.x, 0.012, 4 - ((l.z + walked) % SPAN));
-      o.rotation.set(-Math.PI / 2, 0, l.a);
-      o.scale.setScalar(l.s);
-      o.updateMatrix();
-      leaves.current!.setMatrixAt(i, o.matrix);
-    });
-    leaves.current!.instanceMatrix.needsUpdate = true;
-  });
+  }, []);
   return (
     <>
       <instancedMesh ref={ref} args={[undefined, undefined, COUNT]} frustumCulled={false} material={mat}>
         <cylinderGeometry args={[0.07, 0.08, 1, 10]} />
       </instancedMesh>
-      <instancedMesh ref={leaves} args={[undefined, undefined, LEAVES]} frustumCulled={false}>
-        <circleGeometry args={[1, 5]} />
-        <meshLambertMaterial />
-      </instancedMesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0, -30]} receiveShadow>
-        <planeGeometry args={[80, 90]} />
-        <meshLambertMaterial color="#6f8f45" />
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0, -10]} receiveShadow>
+        <planeGeometry args={[60, 40]} />
+        <meshLambertMaterial color="#7f9d52" />
       </mesh>
-      <mesh rotation-x={-Math.PI / 2} position={[0, 0.005, -30]}>
-        <planeGeometry args={[2.6, 90]} />
-        <meshLambertMaterial color="#b49a6a" />
+      {/* Tarima de madera donde se planta el jugador */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, 0.01, -0.6]}>
+        <planeGeometry args={[3.4, 2.6]} />
+        <meshLambertMaterial color="#b9926a" />
       </mesh>
     </>
   );
 }
 
-interface Piece { on: boolean; x: number; y: number; z: number; vx: number; vy: number; vz: number; rx: number; rz: number; spin: number; spinZ: number; h: number; gold: boolean; life: number; angle: number }
+/** Piel y pulpa de cada pieza. */
+const COLORS: Record<FruitKind, [string, string]> = {
+  sandia: ['#2f8f3a', '#ff4d5e'], naranja: ['#ff9a1f', '#ffc061'], manzana: ['#e0303a', '#fff3c9'],
+  limon: ['#f4e04d', '#fff8a8'], pina: ['#d9a12b', '#ffe066'], kiwi: ['#7a5a2e', '#8fd14f'], bomba: ['#24242b', '#ff7a1a'],
+};
+const GOLD = '#ffd84a';
+
+/** Media fruta: casquete y su cara cortada. */
+function Half({ skin, flesh, flip }: { skin: THREE.Material; flesh: THREE.Material; flip?: boolean }) {
+  return (
+    <group rotation-x={flip ? Math.PI : 0}>
+      <mesh material={skin}><sphereGeometry args={[1, 22, 12, 0, Math.PI * 2, 0, Math.PI / 2]} /></mesh>
+      <mesh material={flesh} rotation-x={Math.PI / 2}><circleGeometry args={[0.98, 22]} /></mesh>
+    </group>
+  );
+}
 
 /** Una hoja: empuñadura, guarda y filo con estela. */
 function SwordMesh({ index, blades, look }: { index: number; blades: Blades; look: string }) {
@@ -208,24 +194,17 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   const texture = useBambooTexture();
   const { lights, look } = { lights: save.get().profile.settings.lights, look: save.get().profile.look.gloves };
   const slots = useRef<(THREE.Group | null)[]>([]);
-  const pieces = useRef<(THREE.Group | null)[]>([]);
-  const state = useMemo(() => Array.from({ length: PIECES }, (): Piece => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, rx: 0, rz: 0, spin: 0, spinZ: 0, h: 1, gold: false, life: 0, angle: 0 })), []);
-  const next = useRef(0);
-  const debris = useMemo(() => new Debris(120, 0.02), []);
+  const debris = useMemo(() => new Debris(160, 0.02), []);
   const impact = useMemo(() => new Impact(), []);
   const shake = useMemo(() => new Shake(), []);
   const swishAt = useRef([0, 0]);
-  const mats = useMemo(() => Array.from({ length: SLOTS * 2 }, () => {
-    const t = texture.clone();
-    t.needsUpdate = true;
-    return new THREE.MeshLambertMaterial({ map: t });
-  }), [texture]);
-  const pieceMats = useMemo(() => Array.from({ length: PIECES }, () => {
-    const t = texture.clone();
-    t.needsUpdate = true;
-    return new THREE.MeshLambertMaterial({ map: t });
-  }), [texture]);
-  useEffect(() => () => [...mats, ...pieceMats].forEach((m) => m.dispose()), [mats, pieceMats]);
+  const overAt = useRef(Infinity);
+  const mats = useMemo(() => Array.from({ length: SLOTS }, () => ({
+    skin: new THREE.MeshPhongMaterial({ shininess: 70, side: THREE.DoubleSide }),
+    flesh: new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),
+    stem: new THREE.MeshLambertMaterial(),
+  })), []);
+  useEffect(() => () => mats.forEach((m) => { m.skin.dispose(); m.flesh.dispose(); m.stem.dispose(); }), [mats]);
 
   useEffect(() => {
     input.free = true;
@@ -242,112 +221,77 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
     blades.update(world, dt, body.x, body.crouch);
     // Silbido al blandir, como mucho cada cuarto de segundo por espada.
     blades.swords.forEach((s, i) => {
-      if (s.on && s.speed > 3 && clock.t - swishAt.current[i] > 0.28) {
+      if (s.on && s.speed > 2.6 && clock.t - swishAt.current[i] > 0.28) {
         swishAt.current[i] = clock.t;
-        audio.fx('swish', Math.min(1, (s.speed - 3) / 4));
+        audio.fx('swish', Math.min(1, (s.speed - 2.6) / 4));
       }
     });
     run.update(clock.t, blades.swords);
     for (const e of run.drain()) {
       if (e.e === 'cut') {
-        const { b } = e;
-        audio.fx('slice', Math.min(1, e.speed / 6));
-        if (b.gold) audio.fx('coin');
-        const z = run.z(b, clock.t);
-        const p = state[next.current];
-        next.current = (next.current + 1) % PIECES;
-        Object.assign(p, {
-          on: true, x: b.x, y: b.cutY, z, h: b.h - b.cutY, gold: b.gold, life: 2.2, angle: b.cutAngle,
-          vx: b.push * (1 + e.speed * 0.35), vy: 1.2 + e.speed * 0.25, vz: -0.6, rx: 0, rz: 0, spin: (Math.random() - 0.5) * 3, spinZ: -b.push * (2 + e.speed),
-        });
-        debris.burst(b.x, b.cutY, z, 8 + Math.round(e.speed * 2), 1.8 + e.speed * 0.3, b.gold ? '#ffd84a' : '#a9d36a', 0.05);
+        const { f } = e;
+        audio.fx('slice', Math.min(1, e.speed / 5));
+        if (f.gold) audio.fx('coin');
+        const juice = f.gold ? GOLD : COLORS[f.kind][1];
+        debris.burst(f.cutX, f.cutY, FRUIT_Z, 10 + Math.round(e.speed * 2), 1.6 + e.speed * 0.3, juice, 0.05);
         impact.glow = lights ? 0.6 : 0.2;
-        impact.hit(b.x, b.cutY, z + 0.05, e.perfect ? 0.55 : 0.38, b.gold ? '#ffd84a' : e.perfect ? '#ffffff' : '#dff7c4');
-        shake.hit(e.perfect ? 0.14 : 0.08);
-        pop(b.gold ? `¡Bambú dorado! +${e.points}` : e.perfect ? `¡Corte perfecto! +${e.points}` : `+${e.points}`, b.gold || e.perfect ? 'great' : 'good', 520);
-      } else if (e.e === 'miss') {
+        impact.hit(f.cutX, f.cutY, FRUIT_Z + 0.05, e.perfect ? 0.5 : 0.36, f.gold ? GOLD : '#ffffff');
+        shake.hit(e.perfect ? 0.12 : 0.07);
+        pop(e.multi > 1 ? `¡${e.multi} de un tajo! +${e.points}` : f.gold ? `¡Fruta dorada! +${e.points}` : e.perfect ? `¡Tajo limpio! +${e.points}` : `+${e.points}`, e.multi > 1 || f.gold || e.perfect ? 'great' : 'good', 520);
+      } else if (e.e === 'bomb') {
+        audio.fx('break');
+        audio.fx('hurt');
+        debris.burst(e.f.cutX, e.f.cutY, FRUIT_Z, 34, 3.4, '#ff8a2a', 0.06);
+        debris.burst(e.f.cutX, e.f.cutY, FRUIT_Z, 16, 2.2, '#3a3a40', 0.05);
+        impact.glow = 1;
+        impact.hit(e.f.cutX, e.f.cutY, FRUIT_Z + 0.05, 0.9, '#ff9a3a');
+        shake.hit(0.4);
+        pop(e.lives > 0 ? `¡Bomba! Te quedan ${e.lives} ${e.lives === 1 ? 'vida' : 'vidas'}` : '¡Bomba! Sin vidas', 'bad', 900);
+        if (e.lives <= 0) overAt.current = clock.t + 1.4;
+      } else if (e.e === 'bounce') {
+        audio.fx('tick', 0.6);
+      } else if (e.f.kind !== 'bomba') {
         audio.fx('miss');
-        pop('Se escapó', 'bad', 450);
-      } else pop(e.b.hand === 'L' ? '¡Con la roja!' : '¡Con la azul!', 'info', 500);
+        pop('Se cayó', 'bad', 420);
+      }
     }
-    if (clock.t > run.duration) onOver();
+    if (clock.t > run.duration || clock.t > overAt.current) onOver();
   });
 
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
-    const { body } = input;
-    camera.position.set(body.x * 0.5, 1.68 - body.crouch * 0.55, 0.62);
-    camera.rotation.set(-0.2, 0, -body.lean * 0.08);
+    // Cámara quieta: delante del jugador, mirando a donde vuela la fruta.
+    camera.position.set(0, 1.55, 1.55);
+    camera.rotation.set(-0.13, 0, 0);
     shake.apply(camera, dt);
     debris.update(dt);
 
-    // Cañas visibles, cada una en un hueco libre.
-    let n = 0;
     const now = clock.t;
-    for (const b of run.bamboos) {
+    let n = 0;
+    for (const f of run.fruits) {
       if (n >= SLOTS) break;
-      const z = run.z(b, now);
-      if (z < FAR_Z - 0.5) break;
-      if (z > 2.5) continue;
-      const g = slots.current[n]!;
-      placeBamboo(g, b, z, now, mats[n * 2], mats[n * 2 + 1]);
+      if (f.t > now) break;
+      // Las cortadas siguen a la vista un poco más: las dos mitades caen.
+      if (f.state === 'miss' || (f.state === 'cut' && now - f.cutT > 1.6)) continue;
+      placeFruit(slots.current[n]!, f, now, mats[n]);
       n++;
     }
     for (let i = n; i < SLOTS; i++) slots.current[i]!.visible = false;
-
-    // Trozos cortados: salen despedidos, giran y caen.
-    state.forEach((p, i) => {
-      const g = pieces.current[i]!;
-      if (!p.on) return void (g.visible = false);
-      p.life -= dt;
-      if (p.life <= 0) p.on = false;
-      p.vy -= 9.8 * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += (p.vz + run.speed * 0.35) * dt;
-      p.rz += p.spinZ * dt;
-      p.rx += p.spin * dt;
-      if (p.y < 0.05) {
-        p.y = 0.05;
-        p.vy *= -0.25;
-        p.vx *= 0.6;
-        p.spinZ *= 0.5;
-      }
-      g.visible = true;
-      g.position.set(p.x, p.y, p.z);
-      g.rotation.set(p.rx, 0, p.angle + p.rz);
-      const m = g.children[0] as THREE.Mesh;
-      m.scale.set(1, p.h, 1);
-      m.position.y = p.h / 2;
-      const mat = pieceMats[i];
-      mat.map!.repeat.set(1, p.h / 0.4);
-      mat.color.set(p.gold ? '#ffd84a' : '#ffffff');
-      m.material = mat;
-    });
   });
 
   return (
     <>
-      <Sky top="#78b59a" mid="#cfe6c4" low={FOG} />
-      <fog attach="fog" args={[FOG, 9, 48]} />
+      <Sky top="#7fc3a4" mid="#d5ecc9" low={FOG} />
+      <fog attach="fog" args={[FOG, 5, 20]} />
       <hemisphereLight args={['#fff6dc', '#4b6b2c', 1.7]} />
-      <directionalLight position={[2, 6, 3]} intensity={1.7} color="#fff1cf" />
-      <Forest run={run} clock={clock} texture={texture} />
+      <directionalLight position={[2, 6, 4]} intensity={1.8} color="#fff1cf" />
+      <Grove texture={texture} />
       {Array.from({ length: SLOTS }, (_, i) => (
         <group key={i} ref={(g) => { slots.current[i] = g; }} visible={false}>
-          <mesh><cylinderGeometry args={[RADIUS, RADIUS * 1.1, 1, 14]} /></mesh>
-          <mesh><cylinderGeometry args={[RADIUS, RADIUS, 1, 14]} /></mesh>
-          {/* Línea del corte que se pide */}
-          <mesh><boxGeometry args={[0.36, 0.022, 0.02]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.9} /></mesh>
-          {/* Anillo de color con dos espadas */}
-          <mesh rotation-x={Math.PI / 2}><torusGeometry args={[RADIUS + 0.018, 0.016, 8, 22]} /><meshBasicMaterial /></mesh>
-          {/* Hojas de la punta */}
-          <mesh><coneGeometry args={[0.13, 0.32, 5]} /><meshLambertMaterial color="#79a83f" /></mesh>
-        </group>
-      ))}
-      {Array.from({ length: PIECES }, (_, i) => (
-        <group key={i} ref={(g) => { pieces.current[i] = g; }} visible={false}>
-          <mesh><cylinderGeometry args={[RADIUS, RADIUS, 1, 14]} /></mesh>
+          <group><Half skin={mats[i].skin} flesh={mats[i].flesh} /></group>
+          <group><Half skin={mats[i].skin} flesh={mats[i].flesh} flip /></group>
+          {/* Rabito y hoja */}
+          <mesh position={[0, 1.05, 0]} material={mats[i].stem}><cylinderGeometry args={[0.06, 0.08, 0.3, 6]} /></mesh>
         </group>
       ))}
       {blades.swords.map((_, i) => <SwordMesh key={i} index={i} blades={blades} look={look} />)}
@@ -358,39 +302,39 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   );
 }
 
-const LINE_ANGLE = { h: 0, dr: -Math.PI / 4, dl: Math.PI / 4 };
-
-/** Coloca una caña: entera, o el tocón con el corte inclinado si ya la han cortado. */
-function placeBamboo(g: THREE.Group, b: Bamboo, z: number, now: number, stalkMat: THREE.MeshLambertMaterial, topMat: THREE.MeshLambertMaterial) {
+/** Coloca una pieza: entera mientras vuela, o en dos mitades que se separan y caen. */
+function placeFruit(g: THREE.Group, f: Fruit, now: number, m: { skin: THREE.MeshPhongMaterial; flesh: THREE.MeshLambertMaterial; stem: THREE.MeshLambertMaterial }) {
   g.visible = true;
-  g.position.set(b.x, 0, z);
-  const [stalk, top, line, ring, crown] = g.children as THREE.Mesh[];
-  const cut = b.state === 'cut';
-  const low = cut ? b.cutY : b.h;
-  stalk.scale.set(1, low, 1);
-  stalk.position.y = low / 2;
-  stalk.material = stalkMat;
-  stalkMat.map!.repeat.set(1, low / 0.4);
-  stalkMat.color.set(b.gold ? '#ffd84a' : '#ffffff');
-  stalkMat.emissive.set(b.gold ? '#6b4a00' : '#000000');
-  // Las que se escapan se ven apagadas.
-  stalkMat.opacity = 1;
-  top.visible = false;
-  top.material = topMat;
-  crown.visible = !cut;
-  crown.position.y = b.h + 0.1;
-  ring.visible = !!b.hand && !cut;
-  if (b.hand) (ring.material as THREE.MeshBasicMaterial).color.set(b.hand === 'L' ? LEFT : RIGHT);
-  ring.position.y = Math.min(b.h - 0.15, 1.25);
-  // La marca del corte: de través o en diagonal, a la altura buena para cortar.
-  line.visible = b.dir !== 'any' && !cut;
-  if (line.visible) {
-    line.position.set(0, Math.min(b.h - 0.2, b.h > 1.2 ? 1.25 : b.h * 0.6), RADIUS + 0.01);
-    line.rotation.set(0, 0, LINE_ANGLE[b.dir as 'h' | 'dr' | 'dl']);
-    const pulse = 0.65 + 0.35 * Math.sin(now * 9);
-    (line.material as THREE.MeshBasicMaterial).opacity = pulse;
+  const [skin, flesh] = f.gold ? [GOLD, '#fff4b0'] : COLORS[f.kind];
+  m.skin.color.set(skin);
+  const bomb = f.kind === 'bomba';
+  // La bomba parpadea en rojo y su mecha chisporrotea: se ve venir.
+  const blink = bomb ? 0.5 + 0.5 * Math.sin(now * 14) : 0;
+  m.skin.emissive.setRGB(f.gold ? 0.42 : blink * 0.55, f.gold ? 0.29 : 0, 0);
+  m.flesh.color.set(flesh);
+  m.stem.color.set(bomb ? '#ffd23a' : '#5b3a1e');
+  m.stem.emissive.setRGB(bomb ? 0.6 + blink * 0.4 : 0, bomb ? 0.35 : 0, 0);
+  g.scale.setScalar(f.r);
+  const [a, b, stem] = g.children as THREE.Object3D[];
+  stem.visible = f.state !== 'cut';
+  if (f.state !== 'cut') {
+    const [x, y] = at(f, now);
+    g.position.set(x, y, FRUIT_Z);
+    g.rotation.set(0.3, now * 0.8, f.spin * (now - f.t) * 0.4);
+    a.position.set(0, 0, 0);
+    b.position.set(0, 0, 0);
+    return;
   }
-  if (b.state === 'miss') stalkMat.color.set('#8a8f80');
-  // Al alcance de la hoja, brilla: es el momento de cortar.
-  else if (!cut && !b.gold && z > CUT_Z - 0.75 && z < CUT_Z + 0.6) stalkMat.emissive.setRGB(0.12 + 0.08 * Math.sin(now * 12), 0.2, 0.02);
+  // Las mitades salen hacia los lados del corte y caen con la misma gravedad.
+  const s = now - f.cutT;
+  const x = f.cutX + f.vx * s * 0.5;
+  const y = f.cutY + 0.6 * s - ((GRAVITY * 1.4) / 2) * s * s;
+  g.position.set(x, Math.max(FLOOR - 0.2, y), FRUIT_Z);
+  // El plano del corte sigue al tajo: el eje X local va en la dirección de la hoja.
+  g.rotation.set(0, 0, f.cutAngle);
+  const apart = Math.min(2.4, 0.15 + s * 3.2);
+  a.position.set(0, apart, 0);
+  b.position.set(0, -apart, 0);
+  a.rotation.z = s * 2;
+  b.rotation.z = -s * 2;
 }

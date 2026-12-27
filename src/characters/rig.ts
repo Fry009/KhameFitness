@@ -11,8 +11,18 @@ const CLEAR = 0.305;
 const SOFT = new THREE.Vector3(0, 0.7, 0.7);
 const FRONT = new THREE.Vector3(0, 0.15, 1);
 const TINTS: Record<string, keyof Look> = {
-  skin: 'skin', hair: 'hairColor', shirt: 'shirt', shorts: 'shorts', gloves: 'gloves', eyes: 'eyes',
+  skin: 'skin', hair: 'hairColor', shirt: 'shirt', shorts: 'shorts', gloves: 'gloves', eyes: 'eyes', accent: 'accent',
 };
+/** Color con el que salió el modelo: los aspectos antiguos, sin color de detalles, se quedan así. */
+const ACCENT = '#ffc531';
+/** Peinados que no vienen en el modelo: cuál de los suyos se enseña debajo. */
+const BASE_HAIR: Partial<Record<Look['hair'], string>> = { coleta: 'corto' };
+/** Centro y semiejes de la cabeza en el modelo (art/fighter.py). */
+const HC = new THREE.Vector3(0, 0.235, 0);
+const HS = new THREE.Vector3(0.222, 0.212, 0.205);
+const sphere = new THREE.SphereGeometry(1, 24, 16);
+/** Casquete inclinado hacia atrás: tapa la coronilla y la nuca, nunca la cara. */
+const capGeo = (theta: number) => new THREE.SphereGeometry(1, 32, 14, 0, Math.PI * 2, 0, theta).rotateX(-0.42);
 /** Borde de luz: separa la figura del fondo como en un juego de estudio, sin luces extra. */
 function rim(m: THREE.MeshPhongMaterial, strength: number, name: string) {
   finish(m, name);
@@ -107,7 +117,7 @@ export class Rig {
       const m = src.name === 'gloves'
         ? new THREE.MeshPhongMaterial({ color, shininess: 70, specular: 0x555555 })
         : new THREE.MeshPhongMaterial({ color, shininess: 28, specular: 0x1c1c1c }); // brillo leve de juguete
-      rim(m, src.name === 'gloves' ? 0.75 : 0.5, src.name);
+      rim(m, src.name === 'gloves' ? 0.75 : 0.5, src.name === 'sleeve' ? 'shirt' : src.name);
       m.side = src.side;
       m.name = src.name;
       if (opts.ghost) {
@@ -123,7 +133,13 @@ export class Rig {
       node.traverse((o) => {
         const mesh = o as THREE.Mesh;
         if (!mesh.isMesh) return;
-        mesh.material = material(mesh.material as THREE.Material);
+        let src = mesh.material as THREE.Material;
+        // Las mangas, aparte: sin mangas se tiñen del color de la piel.
+        if (name === 'upperArm' && src.name === 'shirt') {
+          src = src.clone();
+          src.name = 'sleeve';
+        }
+        mesh.material = material(src);
         mesh.castShadow = !!opts.castShadow;
       });
       this.parts[as] = node;
@@ -137,6 +153,7 @@ export class Rig {
       take(n, `${n}R`);
     }
     this.parts.gloveL.scale.x = -1;
+    this.buildExtras(material);
     // Con sombras de verdad (PC) solo oscurece el contacto; sin ellas (móvil, tele) hace de sombra entera.
     const dark = (opacity: number, y: number) => {
       const m = new THREE.Mesh(shadowGeo, new THREE.MeshBasicMaterial({ map: contactShadow(), transparent: true, opacity, depthWrite: false }));
@@ -150,18 +167,72 @@ export class Rig {
     this.setLook(look);
   }
 
+  /** Peinados y prendas que no vienen en el modelo: piezas sencillas pegadas a la cabeza y al tronco. */
+  private extras: Record<string, THREE.Object3D> = {};
+  private buildExtras(material: (src: THREE.Material) => THREE.Material) {
+    const hair = this.materials.find((m) => m.name === 'hair') ?? material(Object.assign(new THREE.MeshStandardMaterial(), { name: 'hair' }));
+    const shirt = this.materials.find((m) => m.name === 'shirt') ?? material(Object.assign(new THREE.MeshStandardMaterial(), { name: 'shirt' }));
+    const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material, at: THREE.Vector3, size: THREE.Vector3, rotX = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.copy(at);
+      m.scale.copy(size);
+      m.rotation.x = rotX;
+      m.castShadow = true;
+      return m;
+    };
+    const head = this.parts.head;
+    const v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    // Rapado: una capa fina pegada al cráneo.
+    const rapado = new THREE.Group();
+    rapado.add(mesh(capGeo(1.5), hair, v(0, HC.y + 0.006, -0.008), v(HS.x + 0.007, HS.y + 0.007, HS.z + 0.007)));
+    // Afro: volumen redondo y grande con algo de textura de rizo.
+    const afro = new THREE.Group();
+    afro.add(mesh(capGeo(1.78), hair, v(0, HC.y + 0.05, -0.04), v(0.3, 0.27, 0.27)));
+    for (let i = 0; i < 26; i++) {
+      const y = 1 - (i / 25) * 1.2;
+      const a = i * 2.39996;
+      const r = Math.sqrt(Math.max(0, 1 - y * y));
+      const p = v(Math.cos(a) * r, y, Math.sin(a) * r).applyAxisAngle(v(1, 0, 0), -0.42);
+      if (p.z > 0.45 && p.y < 0.55) continue; // la cara, despejada
+      afro.add(mesh(sphere, hair, v(p.x * 0.29, HC.y + 0.05 + p.y * 0.26, -0.04 + p.z * 0.26), v(0.055, 0.055, 0.055)));
+    }
+    // Coleta: el pelo corto del modelo y una cola que cae por la nuca.
+    const coleta = new THREE.Group();
+    const tail = [[0.4, -0.2, 0.05], [0.33, -0.26, 0.058], [0.25, -0.285, 0.052], [0.17, -0.29, 0.044], [0.1, -0.28, 0.034], [0.045, -0.265, 0.022]];
+    for (const [y, z, r] of tail) coleta.add(mesh(sphere, hair, v(0, y, z), v(r, r * 1.25, r)));
+    coleta.add(mesh(new THREE.TorusGeometry(0.04, 0.012, 8, 20), this.materials.find((m) => m.name === 'accent') ?? hair, v(0, 0.385, -0.215), v(1, 1, 1), 1.1));
+    for (const [k, g] of Object.entries({ rapado, afro, coleta })) {
+      g.name = `kb_${k}`;
+      head.add(g);
+      this.extras[k] = g;
+    }
+    // Capucha de la sudadera, caída sobre la espalda.
+    const hood = new THREE.Group();
+    hood.add(mesh(sphere, shirt, v(0, 0.405, -0.12), v(0.15, 0.09, 0.08), -0.35));
+    hood.add(mesh(new THREE.TorusGeometry(0.088, 0.026, 10, 28), shirt, v(0, 0.43, -0.02), v(1.2, 1, 1.05), Math.PI / 2 - 0.15));
+    // Cordones por delante: de frente es lo que dice «sudadera».
+    const lace = this.materials.find((m) => m.name === 'white') ?? shirt;
+    for (const k of [-1, 1]) hood.add(mesh(sphere, lace, v(k * 0.035, 0.34, 0.1), v(0.009, 0.06, 0.009), -0.25));
+    hood.name = 'kb_sudadera';
+    this.parts.torso.add(hood);
+    this.extras.sudadera = hood;
+  }
+
   setLook(look: Look) {
     this.look = look;
+    const top = look.top ?? 'camiseta';
     for (const m of this.materials) {
-      const key = TINTS[m.name];
-      if (key) (m as THREE.MeshPhongMaterial).color.set(look[key] as string);
+      const key = m.name === 'sleeve' ? (top === 'tirantes' ? 'skin' : 'shirt') : TINTS[m.name];
+      if (key) (m as THREE.MeshPhongMaterial).color.set((look[key] as string | undefined) ?? ACCENT);
     }
+    const hairModel = BASE_HAIR[look.hair] ?? look.hair;
     this.parts.head.traverse((o) => {
-      if (o.name.startsWith('hair_') && !o.name.startsWith(`hair_${look.hair}`)) o.visible = false;
+      if (o.name.startsWith('hair_') && !o.name.startsWith(`hair_${hairModel}`)) o.visible = false;
       else if (o.name.startsWith('extra_') && !o.name.startsWith(`extra_${look.extra}`)) o.visible = false;
       else if (o.name.startsWith('face_') && !o.name.startsWith(`face_${this.hurting ? 'dolor' : look.face}`)) o.visible = false;
       else o.visible = true;
     });
+    for (const [k, g] of Object.entries(this.extras)) g.visible = k === look.hair || k === top;
     this.body.scale.setScalar(look.height);
     this.parts.pelvis.scale.set(look.build, 1, look.build);
   }
@@ -406,6 +477,12 @@ export class Rig {
 
   dispose() {
     this.materials.forEach((m) => m.dispose());
+    for (const g of Object.values(this.extras)) {
+      g.traverse((o) => {
+        const geo = (o as THREE.Mesh).geometry;
+        if (geo && geo !== sphere) geo.dispose();
+      });
+    }
     for (const m of [this.shadow, this.soles.L, this.soles.R]) (m.material as THREE.Material).dispose();
   }
 }

@@ -54,10 +54,9 @@ export function Home() {
         ))}
       </aside>
       <nav className="row">
-        <Btn onClick={() => go({ id: 'avatar' })}>Personaje</Btn>
-        <Btn onClick={() => go({ id: 'progress' })}>Progreso</Btn>
+        <Btn className="me" onClick={() => go({ id: 'profile' })}>Tu perfil</Btn>
+        <Btn onClick={() => go({ id: 'settings', back: 'home' })}>Ajustes</Btn>
         <Btn onClick={() => go({ id: 'tutorial' })}>Tutorial</Btn>
-        <Btn onClick={() => go({ id: 'settings' })}>Ajustes</Btn>
         <Btn onClick={() => go({ id: 'pair' })}>Conexión</Btn>
       </nav>
     </main>

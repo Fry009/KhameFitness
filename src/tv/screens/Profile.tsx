@@ -1,16 +1,72 @@
 import { useState } from 'react';
-import { CLOTHES, EXTRAS, FACES, HAIR_COLORS, HAIRS, SKINS, type Look } from '../../characters/looks';
+import { audio } from '../../audio/audio';
+import { ACCENTS, CLOTHES, EXTRAS, FACES, HAIR_COLORS, HAIRS, SKINS, TOPS, type Look } from '../../characters/looks';
 import { useStore } from '../../engine/store';
 import { eraseAll, save, updateProfile, updateSettings } from '../../fitness/db';
-import { ACHIEVEMENTS, dayKey, RECORD_LABELS } from '../../fitness/progress';
-import { totalPunches, type Settings } from '../../fitness/types';
-import { app, go, MODE_NAMES } from '../app';
+import { ACHIEVEMENTS, dayKey, levelOf, RECORD_LABELS, streak, tourneyBest } from '../../fitness/progress';
+import { totalPunches, type Profile, type Settings } from '../../fitness/types';
+import { app, go, MODE_NAMES, type ProgressTab } from '../app';
 import { recalibrate } from '../connection';
 import { useMenuScene } from '../MenuScene';
 import { Btn, Choice, useMenu } from '../nav';
 import { TopBar } from './Home';
 
 const home = () => go({ id: 'home' });
+const hub = () => go({ id: 'profile' });
+
+const ICONS = {
+  avatar: 'M12 12a4.5 4.5 0 1 0 0-9 4.5 4.5 0 0 0 0 9zm0 2c-4.4 0-8 2.2-8 5v2h16v-2c0-2.8-3.6-5-8-5z',
+  logros: 'M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3zM6 7v1a2 2 0 0 0 2 2V7H6zm12 0h-2v3a2 2 0 0 0 2-2V7z',
+  progress: 'M4 20h16v-2H4v2zm1-4h3V9H5v7zm5 0h3V4h-3v12zm5 0h3v-5h-3v5z',
+  settings: 'M4 6h9v2H4zm13 0h3v2h-3zm-3-2h2v6h-2zM4 16h3v2H4zm7 0h9v2h-9zm-3-2h2v6H8z',
+};
+
+const earned = (ids: string[]) => ACHIEVEMENTS.filter((a) => ids.includes(a.id)).length;
+/** Primero los conseguidos; luego, los que tienes más cerca. */
+const awards = (p: Profile) => ACHIEVEMENTS.map((a) => {
+  const [done, goal] = a.progress?.(p) ?? [0, 0];
+  return { a, on: p.achievements.includes(a.id), done, goal };
+}).sort((x, y) => +y.on - +x.on || (y.goal ? y.done / y.goal : 0) - (x.goal ? x.done / x.goal : 0));
+
+/** Todo lo tuyo en un sitio: personaje, logros, progreso y ajustes. */
+export function ProfileScreen() {
+  const { profile: p, history } = useStore(save, (s) => s);
+  useMenuScene();
+  useMenu(home);
+  const lv = levelOf(p.xp);
+  const days = streak(history);
+  const got = earned(p.achievements);
+  const tiles: { id: keyof typeof ICONS; name: string; text: string; open: () => void }[] = [
+    { id: 'avatar', name: 'Personaje', text: 'Peinado, ropa y colores', open: () => go({ id: 'avatar' }) },
+    { id: 'logros', name: 'Logros', text: `${got} de ${ACHIEVEMENTS.length} conseguidos`, open: () => go({ id: 'progress', tab: 'logros' }) },
+    { id: 'progress', name: 'Progreso', text: 'Minutos, récords e historial', open: () => go({ id: 'progress' }) },
+    { id: 'settings', name: 'Ajustes', text: 'Imagen, sonido y movimiento', open: () => go({ id: 'settings' }) },
+  ];
+  return (
+    <main className="screen profile">
+      <TopBar title="Tu perfil" />
+      <section className="me-card">
+        <h2>{p.name}</h2>
+        <p>Nivel {lv.level} · faltan {lv.next.toLocaleString('es')} XP</p>
+        <i className="meter"><i style={{ width: `${lv.progress * 100}%` }} /></i>
+        <dl className="facts">
+          <div><dt>Sesiones</dt><dd>{p.totals.sessions}</dd></div>
+          <div><dt>Racha</dt><dd>{days} {days === 1 ? 'día' : 'días'}</dd></div>
+          <div><dt>Logros</dt><dd>{got}<small> / {ACHIEVEMENTS.length}</small></dd></div>
+        </dl>
+      </section>
+      <nav className="hub">
+        {tiles.map((t, i) => (
+          <button key={t.id} type="button" data-nav={i ? '' : 'first'} className={`tile ${t.id}`} onClick={t.open}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[t.id]} /></svg>
+            <strong>{t.name}</strong><span>{t.text}</span>
+          </button>
+        ))}
+      </nav>
+      <nav className="row"><Btn onClick={home}>Volver</Btn></nav>
+    </main>
+  );
+}
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 function Swatches({ label, value, options, onChange }: { label: string; value: string; options: string[]; onChange: (v: string) => void }) {
@@ -23,10 +79,15 @@ function Swatches({ label, value, options, onChange }: { label: string; value: s
 
 export function AvatarScreen() {
   const { look, name } = useStore(save, (s) => s.profile);
-  useMenuScene();
-  useMenu(home);
+  useMenuScene({ turn: true });
+  useMenu(hub);
   const set = (p: Partial<Look>) => updateProfile({ look: { ...look, ...p } });
   const words = (l: readonly string[]) => l.map((v) => ({ v, name: cap(v) }));
+  const any = <T,>(l: readonly T[]) => l[Math.floor(Math.random() * l.length)];
+  const surprise = () => set({
+    hair: any(HAIRS), face: any(FACES), extra: any(EXTRAS), top: any(TOPS), skin: any(SKINS), hairColor: any(HAIR_COLORS),
+    shirt: any(CLOTHES), shorts: any(CLOTHES), gloves: any(CLOTHES), accent: any(ACCENTS),
+  });
   return (
     <main className="screen">
       <TopBar title="Tu personaje" />
@@ -37,23 +98,27 @@ export function AvatarScreen() {
           <Choice label="Cara" value={look.face} options={words(FACES)} onChange={(v) => set({ face: v as Look['face'] })} />
           <Choice label="Complemento" value={look.extra} options={words(EXTRAS)} onChange={(v) => set({ extra: v as Look['extra'] })} />
           <Choice label="Cuerpo" value={look.build} options={[{ v: 0.86, name: 'Delgado' }, { v: 1, name: 'Medio' }, { v: 1.2, name: 'Ancho' }]} onChange={(v) => set({ build: v })} />
+          <Choice label="Arriba" value={look.top ?? 'camiseta'} options={[{ v: 'camiseta', name: 'Camiseta' }, { v: 'tirantes', name: 'Sin mangas' }, { v: 'sudadera', name: 'Sudadera' }]} onChange={(top) => set({ top })} />
+          <Choice label="Altura" value={look.height} options={[{ v: 0.94, name: 'Bajo' }, { v: 1, name: 'Medio' }, { v: 1.06, name: 'Alto' }]} onChange={(height) => set({ height })} />
         </div>
         <Swatches label="Piel" value={look.skin} options={SKINS} onChange={(skin) => set({ skin })} />
         <Swatches label="Pelo" value={look.hairColor} options={HAIR_COLORS} onChange={(hairColor) => set({ hairColor })} />
         <Swatches label="Camiseta" value={look.shirt} options={CLOTHES} onChange={(shirt) => set({ shirt })} />
         <Swatches label="Pantalón" value={look.shorts} options={CLOTHES} onChange={(shorts) => set({ shorts })} />
         <Swatches label="Guantes" value={look.gloves} options={CLOTHES} onChange={(gloves) => set({ gloves })} />
+        <Swatches label="Detalles" value={look.accent ?? ACCENTS[0]} options={ACCENTS} onChange={(accent) => set({ accent })} />
       </section>
-      <nav className="row"><Btn className="main" onClick={home}>Listo</Btn></nav>
+      <nav className="row"><Btn className="main" onClick={hub}>Listo</Btn><Btn onClick={surprise}>Sorpréndeme</Btn></nav>
     </main>
   );
 }
 
-export function ProgressScreen() {
+export function ProgressScreen({ tab: initial = 'resumen' }: { tab?: ProgressTab }) {
   const { profile: p, history } = useStore(save, (s) => s);
-  const [tab, setTab] = useState<'resumen' | 'historial' | 'logros'>('resumen');
+  const [tab, setTab] = useState<ProgressTab>(initial);
   useMenuScene({ side: 1.6 });
-  useMenu(home);
+  useMenu(hub);
+  const tourney = tourneyBest(p);
   const days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
     d.setDate(d.getDate() - 6 + i);
@@ -83,7 +148,7 @@ export function ProgressScreen() {
           <dl className="facts">{RECORD_LABELS.map((r) => {
             const v = p.records[r.id] ?? 0;
             return <div key={r.id}><dt>{r.label}</dt><dd>{r.id === 'activo' ? `${Math.floor(v / 60)} min` : r.id === 'velocidad' ? `${v} m/s` : v}</dd></div>;
-          })}</dl>
+          })}{tourney > 0 && <div><dt>Mejor torneo</dt><dd>{tourney} {tourney === 1 ? 'rival' : 'rivales'}</dd></div>}</dl>
         </section>
       )}
       {tab === 'historial' && (
@@ -99,10 +164,19 @@ export function ProgressScreen() {
       )}
       {tab === 'logros' && (
         <section className="panel wide awards">
-          {ACHIEVEMENTS.map((a) => <div key={a.id} tabIndex={-1} className={p.achievements.includes(a.id) ? 'award on' : 'award'}><strong>{a.name}</strong><span>{a.text}</span></div>)}
+          <h2>{earned(p.achievements)} de {ACHIEVEMENTS.length} logros · cada uno da 20 monedas</h2>
+          {awards(p).map(({ a, on, done, goal }) => {
+            return (
+              <button type="button" data-nav="" key={a.id} className={on ? 'award on' : 'award'}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS.logros} /></svg>
+                <strong>{a.name}</strong><span>{a.text}</span>
+                {!on && goal > 1 && <i className="meter" title={`${done} de ${goal}`}><i style={{ width: `${(done / goal) * 100}%` }} /><b>{done.toLocaleString('es')} / {goal.toLocaleString('es')}</b></i>}
+              </button>
+            );
+          })}
         </section>
       )}
-      <nav className="row"><Btn onClick={home}>Volver</Btn></nav>
+      <nav className="row"><Btn onClick={hub}>Volver</Btn></nav>
     </main>
   );
 }
@@ -112,14 +186,21 @@ const pct = [0, 0.2, 0.4, 0.6, 0.8, 1].map((v) => ({ v, name: v ? `${v * 100} %`
 
 export const VIEWS = [{ v: 'third' as const, name: 'Tercera persona' }, { v: 'first' as const, name: 'Primera persona' }];
 
-export function SettingsScreen() {
+export function SettingsScreen({ back = 'profile' }: { back?: 'home' | 'profile' }) {
+  const leave = back === 'home' ? home : hub;
   const s = useStore(save, (x) => x.profile.settings);
   const goals = useStore(save, (x) => x.profile.goals);
   const phone = useStore(app, (x) => x.phone);
   const [erase, setErase] = useState(false);
   useMenuScene({ side: 1.8 });
-  useMenu(erase ? () => setErase(false) : home, { key: erase });
+  useMenu(erase ? () => setErase(false) : leave, { key: erase });
   const set = (p: Partial<Settings>) => updateSettings(p);
+  // Se oye al momento cómo queda el volumen nuevo.
+  const sfx = (v: number) => {
+    set({ sfx: v });
+    audio.setVolumes(s.music, v);
+    audio.fx('hit', 0.7);
+  };
   const goal = (p: Partial<typeof goals>) => updateProfile({ goals: { ...goals, ...p } });
   return (
     <main className="screen settings">
@@ -149,11 +230,11 @@ export function SettingsScreen() {
           <Choice label="Sacudida de cámara" value={s.shake} options={yes} onChange={(shake) => set({ shake })} />
           <Choice label="Calidad gráfica" value={s.quality} options={(['auto', 'baja', 'alta'] as const).map((v) => ({ v, name: cap(v) }))} onChange={(quality) => set({ quality })} />
           <Choice label="Música" value={s.music} options={pct} onChange={(music) => set({ music })} />
-          <Choice label="Efectos de sonido" value={s.sfx} options={pct} onChange={(sfx) => set({ sfx })} />
+          <Choice label="Efectos de sonido" value={s.sfx} options={pct} onChange={sfx} />
           <Choice label="Voz del entrenador" value={s.voice} options={yes} onChange={(voice) => set({ voice })} />
         </section>
       </div>
-      <nav className="row"><Btn className="main" onClick={home}>Listo</Btn><Btn onClick={() => setErase(true)}>Borrar mis datos</Btn></nav>
+      <nav className="row"><Btn className="main" onClick={leave}>Listo</Btn><Btn onClick={() => setErase(true)}>Borrar mis datos</Btn></nav>
       {erase && (
         <div className="modal" data-modal role="dialog" aria-label="Borrar datos">
           <div className="sheet"><h2>¿Borrar todos tus datos?</h2><p>Se perderán el historial, los cinturones, las monedas y los ajustes. No se puede deshacer.</p>

@@ -11,19 +11,19 @@ import '../engine/shading';
 import { app, go, MODE_NAMES, type Screen } from './app';
 import { announceScreen, useConnection } from './connection';
 import { Play } from './Play';
-import { AvatarScreen, ProgressScreen, SettingsScreen } from './screens/Profile';
+import { AvatarScreen, ProfileScreen, ProgressScreen, SettingsScreen } from './screens/Profile';
 import { Home } from './screens/Home';
 import { AdventureMenu, BoxingMenu, GymMenu, RhythmMenu, SwordMenu } from './screens/Modes';
 import { Pair } from './screens/Pair';
 import { Ready } from './screens/Ready';
-import { Results } from './screens/Results';
+import { AchievementToast, Results } from './screens/Results';
 import { Tutorial } from './screens/Tutorial';
 import { pops, stage } from './stage';
 import './tv.css';
 
 const TITLES: Record<Screen['id'], string> = {
   pair: 'Conexión', tutorial: 'Tutorial', home: 'Menú principal', boxing: MODE_NAMES.boxing, rhythm: MODE_NAMES.rhythm, gym: MODE_NAMES.gym,
-  adventure: MODE_NAMES.adventure, sword: MODE_NAMES.sword, avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', ready: 'Preparados', play: 'Jugando', results: 'Resultados',
+  adventure: MODE_NAMES.adventure, sword: MODE_NAMES.sword, profile: 'Tu perfil', avatar: 'Tu personaje', progress: 'Tu progreso', settings: 'Ajustes', ready: 'Preparados', play: 'Jugando', results: 'Resultados',
 };
 
 class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -86,9 +86,10 @@ function Current({ screen }: { screen: Screen }) {
     case 'gym': return <GymMenu />;
     case 'adventure': return <AdventureMenu />;
     case 'sword': return <SwordMenu />;
+    case 'profile': return <ProfileScreen />;
     case 'avatar': return <AvatarScreen />;
-    case 'progress': return <ProgressScreen />;
-    case 'settings': return <SettingsScreen />;
+    case 'progress': return <ProgressScreen tab={screen.tab} />;
+    case 'settings': return <SettingsScreen back={screen.back} />;
     case 'ready': return <Ready spec={screen.spec} title={screen.title} />;
     case 'play': return <Play key={screen.key} spec={screen.spec} />;
     case 'results': return <Results s={screen} />;
@@ -144,6 +145,7 @@ export default function TvApp() {
       <Stage />
       <Current screen={shown} />
       <Pops />
+      <AchievementToast />
       {wipe && <div key={wipe.n} className={`wipe ${wipe.mode}`} aria-hidden="true"><i /><i /><i /></div>}
       {!persistent && screen.id === 'home' && <p className="warnbar">Este navegador no permite guardar datos: tu progreso se perderá al cerrar.</p>}
     </Guard>

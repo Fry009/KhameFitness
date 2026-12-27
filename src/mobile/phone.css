@@ -17,7 +17,9 @@
 .ph-card input { height: 64px; border: 2px solid var(--line); border-radius: 10px; background: var(--ink-2); font-size: 32px; font-weight: 800; letter-spacing: .3em; text-align: center; width: 100%; }
 .ph-list { display: flex; flex-direction: column; gap: 10px; }
 .ph-view { position: relative; flex: 1 1 auto; min-height: 300px; margin: 0 12px; border-radius: 14px; overflow: hidden; background: #cfe9f7; }
-.ph-view video, .ph-view canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+/* Se ve la imagen entera que analiza el juego, sin recortar: lo que sale aquí es lo que cuenta. */
+.ph-view video, .ph-view canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: contain; }
+.ph-view.live { background: #10202e; }
 .ph-view:not(.live) video { visibility: hidden; } .mirror { transform: scaleX(-1); }
 .ph-sil { position: absolute; top: 4%; left: 0; width: 100%; height: 86%; color: var(--gold); }
 .ph-note { position: absolute; left: 0; right: 0; bottom: 0; padding: 13px; text-align: center; font-weight: 750; font-size: 18px; background: rgba(255, 255, 255, .92); }
@@ -28,7 +30,8 @@
 .ph-remote { display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 52px); gap: 6px; justify-content: center; }
 .ph-remote .up { grid-area: 1 / 2; } .ph-remote .left { grid-area: 2 / 1; } .ph-remote .ok { grid-area: 2 / 2; background: var(--red); color: #fff; font-weight: 900; }
 .ph-remote .right { grid-area: 2 / 3; } .ph-remote .down { grid-area: 3 / 2; }
-.ph-remote button:not(.ok)::before { content: ''; display: block; width: 0; height: 0; margin: auto; border: 9px solid transparent; border-bottom: 14px solid var(--ink); border-top: 0; }
+.ph .ph-remote .back { grid-area: 3 / 1; font-size: 14px; padding: 0; background: none; border: 1.5px solid var(--line); box-shadow: none; }
+.ph-remote button:not(.ok):not(.back)::before { content: ''; display: block; width: 0; height: 0; margin: auto; border: 9px solid transparent; border-bottom: 14px solid var(--ink); border-top: 0; }
 .ph-remote .right::before { transform: rotate(90deg); } .ph-remote .down::before { transform: rotate(180deg); } .ph-remote .left::before { transform: rotate(-90deg); }
 .ph-row { display: flex; gap: 10px; } .ph-row button { flex: 1; } .ph-row.small button { font-size: 14px; background: none; border: 1.5px solid var(--line); min-height: 44px; }
 .ph-row.small { flex-wrap: wrap; } .ph-row.small button { flex: 1 1 auto; padding: 0 8px; } .ph-row.small button[aria-pressed=true] { background: var(--ink); color: #fff; border-color: var(--ink); }
@@ -88,3 +91,18 @@
 .ph-items b.stars i.on { background: var(--gold); }
 .ph-items b.lock { width: 18px; height: 20px; border-radius: 3px; background: var(--dim); position: relative; margin-top: 8px; }
 .ph-items b.lock::before { content: ''; position: absolute; left: 3px; top: -9px; width: 8px; height: 10px; border: 2.5px solid var(--dim); border-bottom: 0; border-radius: 7px 7px 0 0; }
+
+/* Avisos y grupos del mando. */
+.ph-alert { padding: 10px 14px; border-radius: 12px; background: #ffeab3; color: var(--ink) !important; font-weight: 650; text-align: center; }
+.ph-title b { color: var(--ink); }
+.ph-lens { display: flex; flex-direction: column; gap: 6px; } .ph-lens > span { font-size: 13px; font-weight: 700; color: var(--dim); }
+.ph .ph-lens .cal { flex: 0 0 auto; }
+/* Con el menú abierto, la cabecera ocupa todo el ancho también en horizontal. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .ph.menu { grid-template: auto 1fr / 1fr; } .ph.menu .ph-top { grid-column: 1; padding: 10px 16px; }
+  .ph.menu .ph-modes { grid-template-columns: repeat(3, 1fr); grid-auto-rows: minmax(104px, auto); } .ph.menu .ph-modes button { min-height: 104px; }
+  .ph.menu .ph-choose h1 { font-size: 22px; } .ph.menu .ph-items { display: grid; grid-template-columns: 1fr 1fr; }
+}
+.ph .ph-items button.own { background: linear-gradient(90deg, #fff6dc, #fff); border-left-color: var(--gold) !important; }
+.ph .ph-items button.own .txt { font-size: 19px; }
+.ph-own { margin: -6px 0 0; font-size: 13px; }

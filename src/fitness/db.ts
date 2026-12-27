@@ -1,5 +1,5 @@
 import { Store } from '../engine/store';
-import { applyWorkout, checkAchievements, defaultProfile, type Rewards } from './progress';
+import { applyWorkout, checkAchievements, defaultProfile, migrateProfile, type Achievement, type Rewards } from './progress';
 import type { Profile, Settings, WorkoutRecord } from './types';
 
 const DB = 'khamebox';
@@ -38,14 +38,8 @@ export async function loadSave() {
       run<Partial<Profile> | undefined>('profile', 'readonly', (s) => s.get('me')),
       run<WorkoutRecord[]>('workouts', 'readonly', (s) => s.getAll()),
     ]);
-    const base = defaultProfile();
-    const profile: Profile = {
-      ...base, ...stored,
-      settings: { ...base.settings, ...stored?.settings },
-      look: { ...base.look, ...stored?.look },
-      goals: { ...base.goals, ...stored?.goals },
-      totals: { ...base.totals, ...stored?.totals },
-    };
+    // Los logros nuevos que ya se habían ganado con versiones anteriores se dan al cargar, sin aviso.
+    const { profile } = checkAchievements(migrateProfile(stored, history));
     save.set({ ready: true, profile, history });
   } catch {
     // Navegación privada o TV sin IndexedDB: se juega igual, pero avisando de que no se guarda.
@@ -53,9 +47,13 @@ export async function loadSave() {
   }
 }
 
+/** Logros recién ganados, para celebrarlos en pantalla. `recordWorkout` se los lleva a los resultados. */
+export const unlocks = new Store<{ list: Achievement[] }>({ list: [] });
+
 export function updateProfile(patch: Partial<Profile>) {
-  const { profile } = checkAchievements({ ...save.get().profile, ...patch });
+  const { profile, unlocked } = checkAchievements({ ...save.get().profile, ...patch });
   save.set({ profile });
+  if (unlocked.length) unlocks.set({ list: [...unlocks.get().list, ...unlocked] });
   if (save.get().persistent) {
     run('profile', 'readwrite', (s) => s.put(profile, 'me')).catch(() => save.set({ persistent: false }));
   }
@@ -69,6 +67,10 @@ export function recordWorkout(r: WorkoutRecord): Rewards {
   const { profile, rewards } = applyWorkout(save.get().profile, r, history);
   save.set({ history });
   updateProfile(profile);
+  // Lo ganado justo antes (estrellas, récord del torneo…) sale en los resultados, no en un aviso suelto.
+  const early = unlocks.get().list.filter((a) => !rewards.achievements.some((b) => b.id === a.id));
+  rewards.achievements = [...early, ...rewards.achievements];
+  unlocks.set({ list: [] });
   if (save.get().persistent) {
     run('workouts', 'readwrite', (s) => s.add(r)).catch(() => save.set({ persistent: false }));
   }

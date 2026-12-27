@@ -1,9 +1,38 @@
+import { useEffect } from 'react';
+import { audio } from '../../audio/audio';
 import { useStore } from '../../engine/store';
-import { save } from '../../fitness/db';
+import { save, unlocks } from '../../fitness/db';
+import type { Achievement } from '../../fitness/progress';
 import { totalPunches } from '../../fitness/types';
-import { go, start, type Screen } from '../app';
+import { app, go, start, type Screen } from '../app';
 import { useMenuScene } from '../MenuScene';
 import { Btn, useMenu } from '../nav';
+
+const CUP = 'M7 3h10v2h3v3a4 4 0 0 1-4 4h-.3A5 5 0 0 1 13 14.9V18h3v3H8v-3h3v-3.1A5 5 0 0 1 8.3 12H8a4 4 0 0 1-4-4V5h3V3zM6 7v1a2 2 0 0 0 2 2V7H6zm12 0h-2v3a2 2 0 0 0 2-2V7z';
+
+function Medal({ a, i = 0 }: { a: Achievement; i?: number }) {
+  return (
+    <div className="medal" style={{ animationDelay: `${0.25 + i * 0.18}s` }}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d={CUP} /></svg>
+      <div><small>Logro conseguido</small><strong>{a.name}</strong><span>{a.text} · +20 monedas</span></div>
+    </div>
+  );
+}
+
+/** Aviso de logro ganado fuera de los resultados (por ejemplo, entre combates del torneo). */
+export function AchievementToast() {
+  const { list } = useStore(unlocks, (s) => s);
+  const screen = useStore(app, (s) => s.screen.id);
+  const first = list[0];
+  useEffect(() => {
+    if (!first) return;
+    audio.fx('win', 0.5);
+    const t = window.setTimeout(() => unlocks.set({ list: unlocks.get().list.slice(1) }), 3600);
+    return () => clearTimeout(t);
+  }, [first]);
+  if (!first || screen === 'results') return null;
+  return <div className="toast" role="status" key={first.id}><Medal a={first} /></div>;
+}
 
 export function Results({ s }: { s: Extract<Screen, { id: 'results' }> }) {
   const { record: r, rewards, spec } = s;
@@ -11,6 +40,11 @@ export function Results({ s }: { s: Extract<Screen, { id: 'results' }> }) {
   useMenuScene();
   const back = () => go({ id: spec.mode });
   useMenu(back);
+  useEffect(() => {
+    if (!rewards.achievements.length) return;
+    const t = window.setTimeout(() => audio.fx('win', 0.6), 300);
+    return () => clearTimeout(t);
+  }, [rewards]);
   const facts: [string, string | number][] = [
     ['Tiempo activo', `${Math.floor(r.activeSeconds / 60)}:${String(Math.floor(r.activeSeconds % 60)).padStart(2, '0')}`],
     ['Kcal estimadas', Math.round(r.calories)], ['Golpes', totalPunches(r)],
@@ -27,8 +61,8 @@ export function Results({ s }: { s: Extract<Screen, { id: 'results' }> }) {
           {rewards.levelUp && <li>¡Subes al nivel {rewards.levelUp}!</li>}
           {rewards.goalsMet.map((g) => <li key={g}>Objetivo cumplido: {g.toLowerCase()}</li>)}
           {rewards.records.map((g) => <li key={g}>Récord: {g.toLowerCase()}</li>)}
-          {rewards.achievements.map((a) => <li key={a.id}>Logro: {a.name}</li>)}
         </ul>
+        {!!rewards.achievements.length && <div className="medals">{rewards.achievements.map((a, i) => <Medal key={a.id} a={a} i={i} />)}</div>}
       </section>
       <nav className="row">
         <Btn first className="main" onClick={back}>Continuar</Btn>

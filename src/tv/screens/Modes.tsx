@@ -5,6 +5,7 @@ import { save, updateProfile, updateSettings } from '../../fitness/db';
 import { ITEMS } from '../../fitness/progress';
 import { WORLDS } from '../../modes/adventure/worlds';
 import { CHAMPIONSHIPS, opponent, OPPONENTS } from '../../modes/boxing/opponents';
+import { tourneyKey } from '../../modes/boxing/tournament';
 import { EXERCISES, type ExerciseId, type Focus } from '../../modes/gym/routine';
 import { LEVELS, type Level } from '../../modes/rhythm/chart';
 import type { SwordStyle } from '../../modes/sword/blade';
@@ -19,10 +20,14 @@ import { VIEWS } from './Profile';
 const home = () => go({ id: 'home' });
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
+/** Torneo sin fin: los rivales, asaltos y dificultad los pone el propio torneo. */
+export const TOURNEY_SPEC = { mode: 'boxing', foe: 'paco', rounds: 1, difficulty: 1, tournament: true } as const;
+
 const STYLES = [{ v: true, name: 'Kickboxing' }, { v: false, name: 'Boxeo' }];
 
 export function BoxingMenu() {
   const { beaten, belts, settings } = useStore(save, (s) => s.profile);
+  const tourney = useStore(save, (s) => s.profile.records[tourneyKey(s.profile.settings.kicks)] ?? 0);
   const [free, setFree] = useState(false);
   const [foe, setFoe] = useState('paco');
   const [difficulty, setDifficulty] = useState(1);
@@ -55,6 +60,7 @@ export function BoxingMenu() {
           <nav className="row">
             {next && <Btn first className="main" onClick={() => launch({ mode: 'boxing', foe: next.f, championship: next.c.id, rounds: next.c.rounds, difficulty: 1 })}>Pelear por el {next.c.belt}</Btn>}
             <Btn first={!next} onClick={() => setFree(true)}>Combate libre</Btn>
+            <Btn onClick={() => launch(TOURNEY_SPEC)}>Torneo sin fin{tourney ? ` · récord ${tourney}` : ''}</Btn>
             <Btn onClick={home}>Volver</Btn>
           </nav>
           <section className="panel fight-opts">
@@ -205,7 +211,7 @@ export function SwordMenu() {
   useMenu(home);
   return (
     <main className="screen sword">
-      <TopBar title="Senda del Bambú" />
+      <TopBar title="Fruta al vuelo" />
       <section className="worlds">
         {STAGES.map((st, i) => {
           const open = stageOpen(p.stars, i);

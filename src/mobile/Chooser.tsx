@@ -2,7 +2,10 @@ import { useState } from 'react';
 import type { CatalogItem, CatalogMode } from '../net/protocol';
 import { MODE_ART } from '../tv/modeArt';
 
-const HEAD: Record<string, string> = { boxing: 'Elige rival', kick: 'Elige rival', rhythm: 'Elige canción', gym: 'Elige rutina', adventure: 'Elige mundo', sword: 'Elige senda' };
+const HEAD: Record<string, string> = { boxing: 'Elige rival', kick: 'Elige rival', rhythm: 'Elige canción', gym: 'Elige rutina', adventure: 'Elige mundo', sword: 'Elige escenario' };
+
+/** Campeonato y torneo: traen su propia dificultad y asaltos, así que van antes de las opciones. */
+const OWN = new Set(['carrera', 'torneo']);
 
 const Art = ({ id }: { id: string }) => <svg viewBox="0 0 100 104" aria-hidden="true"><path d={MODE_ART[id] ?? MODE_ART.boxing} /></svg>;
 
@@ -31,8 +34,16 @@ export function Chooser({ modes, opts, onOption, onPick, onClose }: {
           </button>
         ))}
       </div>
-      <button className="ph-plain" onClick={onClose}>Usar el mando y la cámara</button>
+      <button className="ph-plain" onClick={onClose}>Ver la cámara y el mando</button>
     </section>
+  );
+  const own = mode.items.filter((i) => OWN.has(i.id));
+  const rest = mode.items.filter((i) => !OWN.has(i.id));
+  const item = (i: CatalogItem) => (
+    <button key={i.id} disabled={i.off} className={`${i.next ? 'next' : ''} ${OWN.has(i.id) ? 'own' : ''}`} onClick={() => onPick(mode.id, i.id, i.name)}>
+      <span className="txt">{i.name}{i.note && <small>{i.note}</small>}{i.record ? <small className="rec">Récord {i.record.toLocaleString('es-ES')}</small> : null}</span>
+      <Badge i={i} />
+    </button>
   );
   return (
     <section className={`ph-choose in ${mode.id}`}>
@@ -41,21 +52,16 @@ export function Chooser({ modes, opts, onOption, onPick, onClose }: {
         <div><strong>{mode.name}</strong>{mode.text && <span>{mode.text}</span>}</div>
         <Art id={mode.id} />
       </header>
+      {own.length > 0 && <div className="ph-items">{own.map(item)}</div>}
+      {own.length > 0 && <p className="ph-own">Ya traen su dificultad y sus asaltos.</p>}
       {mode.options?.map((o) => (
         <div key={o.id} className="ph-opt" role="group" aria-label={o.name}>
           <span>{o.name}</span>
           <div>{o.values.map((x) => <button key={x.v} aria-pressed={x.v === (opts[mode.id]?.[o.id] ?? o.value)} onClick={() => onOption(mode.id, o.id, x.v)}>{x.name}</button>)}</div>
         </div>
       ))}
-      <h2>{HEAD[mode.id] ?? 'Elige'}</h2>
-      <div className="ph-items">
-        {mode.items.map((i) => (
-          <button key={i.id} disabled={i.off} className={i.next ? 'next' : ''} onClick={() => onPick(mode.id, i.id, i.name)}>
-            <span className="txt">{i.name}{i.note && <small>{i.note}</small>}{i.record ? <small className="rec">Récord {i.record.toLocaleString('es-ES')}</small> : null}</span>
-            <Badge i={i} />
-          </button>
-        ))}
-      </div>
+      <h2>{own.length ? 'Combate libre' : HEAD[mode.id] ?? 'Elige'}</h2>
+      <div className="ph-items">{rest.map(item)}</div>
       <button className="ph-plain" onClick={() => setOpen(null)}>Elegir otro modo</button>
     </section>
   );

@@ -17,6 +17,19 @@ const MAX_SPEED = 14;
 const DEPTH = 1.35;
 const PUNCH_WINDOW_MS = 260;
 const REFRACTORY_MS = 170;
+/** Por debajo de esto (en brazos bajo el hombro) la mano está suelta, no en guardia. */
+const REST_HEIGHT = -0.55;
+/** Con la mano suelta más de esto, lo siguiente es volver a la guardia, no golpear. */
+const REST_MS = 450;
+/** Nadie suelta las dos manos a la vez: un 1-2 rápido ya va separado más de 150 ms. */
+const BOTH_HANDS_MS = 140;
+const BOTH_HANDS_RUNNING_MS = 220;
+/** Un uppercut carga bajando un poco la mano, pero nunca desde el brazo colgando (-1). */
+const UPPERCUT_BOTTOM = -0.78;
+/** Una rodilla arriba con la espinilla colgando este rato ya no es el principio de una patada. */
+const KNEE_HOLD_MS = 260;
+/** Lo rápido que vuelve la otra mano, respecto al golpe, para tomarlo por el vaivén de correr. */
+const SWING_RATIO = 0.6;
 
 class Arm {
   history: ArmSample[] = [];
@@ -28,6 +41,10 @@ class Arm {
   armed = true;
   /** Hacia dónde fue el último golpe. */
   went: V3 = [0, 0, 0];
+  /** El último rato con la mano suelta, abajo: desde cuándo y hasta cuándo. */
+  lowFrom = -1e9;
+  lowTo = -1e9;
+  low = false;
   constructor(readonly hand: Hand) {}
   clear() {
     this.history = [];
@@ -77,6 +94,8 @@ export class Recognizer {
   private dodgeDir: -1 | 0 | 1 = 0;
   private squat: { start: number; depth: number; hip: number; bend: number } | null = null;
   private kneeUp: Record<Hand, boolean> = { L: false, R: false };
+  /** Cuándo subió una rodilla que aún no se ha contado (0: ninguna). */
+  private kneeAt: Record<Hand, number> = { L: 0, R: 0 };
   private lastStep: Hand | null = null;
   private stepTimes: number[] = [];
   /** Lo que se separan las rodillas al alternar, con memoria corta. */
@@ -112,9 +131,14 @@ export class Recognizer {
     this.worldFilter.reset();
     this.imageFilter.reset();
     this.shownFilter.reset();
-    this.arms.forEach((a) => a.clear());
+    this.arms.forEach((a) => {
+      a.clear();
+      a.lowFrom = a.lowTo = -1e9;
+      a.low = false;
+    });
     this.legs.forEach((l) => l.clear());
     this.squat = null;
+    this.kneeAt = { L: 0, R: 0 };
     this.dodgeDir = 0;
     this.stepTimes = [];
     this.bounceTimes = [];
@@ -252,11 +276,24 @@ export class Recognizer {
         if (this.stepTimes.length > 5) this.stepTimes.shift();
         this.out.push({ k: 'step', side: lead });
       }
+      // Toda patada empieza subiendo la rodilla: la rodilla cuenta cuando baja sin haber estirado la
+      // pierna, o cuando lleva un momento arriba con la espinilla colgando.
       for (const [side, own, other] of [['L', l, r], ['R', r, l]] as [Hand, number, number][]) {
+        const o = side === 'L' ? 0 : 1;
         if (!this.kneeUp[side] && own > 0.6 && other < 0.4) {
           this.kneeUp[side] = true;
-          this.out.push({ k: 'knee', side });
+          this.kneeAt[side] = f.t;
         } else if (own < 0.35) this.kneeUp[side] = false;
+        const at = this.kneeAt[side];
+        if (!at) continue;
+        const ankle = LM.ankleL + o;
+        const hang = (y(ankle) - y(LM.kneeL + o)) / cal.thigh;
+        const kicked = !this.legs[o].armed || (f.image[ankle * 4 + 3] > 0.2 && hang < 0.5);
+        if (kicked) this.kneeAt[side] = 0;
+        else if (f.t - at >= KNEE_HOLD_MS || own < 0.45) {
+          this.kneeAt[side] = 0;
+          this.out.push({ k: 'knee', side });
+        }
       }
     }
     const rate = (times: number[]) => {
@@ -329,6 +366,12 @@ export class Recognizer {
         power: clamp((leg.peak - 1.5) / 7 + (leg.high - 0.5) * 0.5, 0.2, 1),
       });
     }
+  }
+
+  /** Si los pies se mueven: un paso o un bote de cadera hace poco. */
+  private stepping(t: number) {
+    const last = Math.max(this.stepTimes[this.stepTimes.length - 1] ?? -1e9, this.bounceTimes[this.bounceTimes.length - 1] ?? -1e9);
+    return t - last < 700;
   }
 
   private elbowAngle(f: PoseFrame, hand: Hand) {
@@ -442,6 +485,11 @@ export class Recognizer {
     }
     arm.history.push(sample);
     while (arm.history.length && f.t - arm.history[0].t > 400) arm.history.shift();
+    if (-rel[1] / this.cal.armLength < REST_HEIGHT) {
+      if (!arm.low) arm.lowFrom = f.t;
+      arm.low = true;
+      arm.lowTo = f.t;
+    } else arm.low = false;
 
     if (this.body.run > 0.3) this.runHold = f.t + 700;
     const running = f.t < this.runHold;
@@ -469,7 +517,7 @@ export class Recognizer {
     if (!kind) return; // amago, recogida o subida de guardia: el brazo sigue listo
     const other = this.arms[arm.hand === 'L' ? 1 : 0];
     // Dos golpes en el mismo instante no los da nadie: es el cuerpo entero moviéndose. Vale el primero.
-    if (f.t - other.lastAt < 90) {
+    if (f.t - other.lastAt < (running ? BOTH_HANDS_RUNNING_MS : BOTH_HANDS_MS)) {
       arm.armed = false;
       arm.cooldownUntil = f.t + REFRACTORY_MS;
       return;
@@ -512,7 +560,12 @@ export class Recognizer {
     // Un golpe acaba a la altura de la cara o del pecho. Con la mano por debajo es el brazo suelto balanceándose.
     const top = Math.max(...strike.map((x) => -x.rel[1])) / this.cal.armLength;
     const last = -strike[strike.length - 1].rel[1] / this.cal.armLength;
-    if (top < -0.4 || last < -0.45) return null;
+    if (top < (running ? -0.25 : -0.4) || last < -0.45) return null;
+    // Con la mano suelta un rato, subirla es volver a la guardia: solo vale si de verdad llega arriba y sale al frente.
+    const fromRest = arm.lowTo - arm.lowFrom > REST_MS && strike[0].t - arm.lowTo < 400;
+    if (fromRest && (top < -0.15 || forward < 0.5)) return null;
+    // Donde más se estira el brazo es donde pega: un directo o un gancho no acaban a la altura de la cadera.
+    const endUp = -end.rel[1] / this.cal.armLength;
 
     const other = this.arms[arm.hand === 'L' ? 1 : 0];
     // Si suben las dos manos a la vez es guardia o brazos arriba, aunque una vaya algo retrasada.
@@ -523,13 +576,23 @@ export class Recognizer {
     const mate = other.history[other.history.length - 1];
     const mateOut = Math.max(0, ...other.history.filter((h) => h.t >= strike[0].t - 60).map((h) => -h.v[2]));
     if (mate && f.t - mate.t < 80 && mateOut > 0.5 * arm.peak * Math.max(0.3, forward) && this.handGap(f) < 0.3) return null;
+    // Con los pies en marcha, una mano que va al frente mientras la otra vuelve igual de rápido es el
+    // vaivén de los brazos al trotar, aunque el trote aún no se haya notado del todo.
+    if (this.stepping(f.t) && forward > 0.4) {
+      const mateBack = Math.max(0, ...other.history.filter((h) => h.t >= strike[0].t - 40).map((h) => h.v[2] * DEPTH));
+      if (mateBack > SWING_RATIO * arm.peak * forward) return null;
+    }
 
     const elbow = this.elbowAngle(f, arm.hand);
     if (up > 0.6 && up > forward && elbow < 145) {
       // Acaba a la altura de la barbilla y sale con fuerza: subir el brazo sin más no lo es.
       if (top < -0.2 || last < -0.3) return null;
+      // Y sale de la guardia, con el codo doblado: si arranca con el brazo colgando es recoger la mano.
+      const bottom = Math.min(-before.rel[1], ...strike.map((x) => -x.rel[1])) / this.cal.armLength;
+      if (bottom < UPPERCUT_BOTTOM) return null;
       return arm.peak < (running ? 3 : 2.2) / this.config.sensitivity ? null : 'uppercut';
     }
+    if (endUp < (running ? -0.35 : -0.5)) return null;
     if (across > 0.5 && across > forward * 0.8 && elbow < 155 && forward > -0.3) return 'hook';
     if ((forward > 0.5 || growth > (running ? 0.18 : 0.14)) && growth > 0.05) {
       return (arm.hand === 'L') === (this.config.stance === 'orthodox') ? 'jab' : 'cross';

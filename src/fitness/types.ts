@@ -83,6 +83,8 @@ export interface Profile {
   /** Totales de por vida. */
   totals: Counters & { sessions: number; seconds: number };
   bestStreak: number;
+  /** Sesiones terminadas por modo y por tipo (`boxing`, `fitboxing`, `kickboxing-won`…). */
+  played: Record<string, number>;
 }
 
 export const emptyCounters = (): Counters => ({
