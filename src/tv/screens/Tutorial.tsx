@@ -129,8 +129,8 @@ export function Tutorial() {
         {finished
           ? <Btn first className="main" onClick={() => go({ id: 'home' })}>A jugar</Btn>
           : <>
-              {step && <Btn onClick={() => setI(i + 1)}>Saltar este paso</Btn>}
-              <Btn first onClick={() => go({ id: 'home' })}>Salir del tutorial</Btn>
+              {step && <Btn hint="Pasa al siguiente movimiento" onClick={() => setI(i + 1)}>Saltar este paso</Btn>}
+              <Btn first hint="Al menú principal; puedes volver cuando quieras" onClick={() => go({ id: 'home' })}>Salir del tutorial</Btn>
             </>}
         {phone && calibrated && <Btn onClick={recalibrate}>Volver a calibrar</Btn>}
       </nav>

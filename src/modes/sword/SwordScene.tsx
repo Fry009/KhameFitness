@@ -141,6 +141,7 @@ function SwordMesh({ index, blades, look }: { index: number; blades: Blades; loo
   const dir = useMemo(() => new THREE.Vector3(), []);
   const up = useMemo(() => new THREE.Vector3(0, 1, 0), []);
   const started = useRef(false);
+  const edge = useRef<THREE.MeshPhongMaterial>(null);
   useFrame(() => {
     const g = group.current!;
     g.visible = s.on;
@@ -167,7 +168,10 @@ function SwordMesh({ index, blades, look }: { index: number; blades: Blades; loo
     });
     p.needsUpdate = true;
     geo.computeBoundingSphere();
-    trailMat.uniforms.strength.value = s.on ? Math.min(0.55, Math.max(0, (s.speed - 1.5) / 4)) : 0;
+    // La estela solo en pleno tajo: así se ve cuándo corta la espada.
+    const want = s.on && s.slashing ? Math.min(0.9, 0.45 + s.speed / 10) : 0;
+    trailMat.uniforms.strength.value += (want - trailMat.uniforms.strength.value) * (want > trailMat.uniforms.strength.value ? 0.6 : 0.25);
+    edge.current!.emissiveIntensity = s.slashing ? 1.1 : 0.25;
   });
   return (
     <>
@@ -178,7 +182,7 @@ function SwordMesh({ index, blades, look }: { index: number; blades: Blades; loo
         <mesh position={[0, 0.12, 0]} rotation-x={Math.PI / 2}><torusGeometry args={[0.045, 0.014, 8, 20]} /><meshPhongMaterial color="#e1b54a" shininess={90} /></mesh>
         <mesh position={[0, 0.13 + (BLADE - 0.13) / 2, 0]}>
           <boxGeometry args={[0.034, BLADE - 0.13, 0.008]} />
-          <meshPhongMaterial color={STEEL} emissive={color} emissiveIntensity={0.55} shininess={120} specular="#ffffff" />
+          <meshPhongMaterial ref={edge} color={STEEL} emissive={color} emissiveIntensity={0.25} shininess={120} specular="#ffffff" />
         </mesh>
         <mesh position={[0.019, 0.13 + (BLADE - 0.13) / 2, 0]}>
           <boxGeometry args={[0.006, BLADE - 0.14, 0.01]} />
@@ -190,6 +194,65 @@ function SwordMesh({ index, blades, look }: { index: number; blades: Blades; loo
   );
 }
 
+/** Manchas de zumo en el fondo: salpican al cortar y se van borrando. */
+const SPLATS = 14;
+const SPLAT_Z = FRUIT_Z - 0.7;
+class Splats {
+  items = Array.from({ length: SPLATS }, () => ({ x: 0, y: 0, s: 0.4, a: 0, life: 0, color: new THREE.Color() }));
+  private next = 0;
+  add(x: number, y: number, color: string, size: number) {
+    const it = this.items[this.next];
+    this.next = (this.next + 1) % SPLATS;
+    // Detrás de la fruta, un poco más abajo: el zumo cae.
+    Object.assign(it, { x: x * 1.15, y: y * 1.05 - 0.05, s: size * (5 + Math.random() * 2.5), a: Math.random() * 6.3, life: 1 });
+    it.color.set(color);
+  }
+}
+
+/** Mancha blanca con gotas alrededor y algún chorreón; el color lo pone el material. */
+function useSplatTexture() {
+  return useMemo(() => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 128;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#fff';
+    const blob = (x: number, y: number, r: number) => { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); };
+    blob(64, 64, 30);
+    for (let i = 0; i < 9; i++) {
+      const a = (i / 9) * Math.PI * 2 + Math.random() * 0.5;
+      const d = 30 + Math.random() * 22;
+      blob(64 + Math.cos(a) * d, 64 + Math.sin(a) * d, 4 + Math.random() * 7);
+      blob(64 + Math.cos(a) * d * 0.7, 64 + Math.sin(a) * d * 0.7, 8 + Math.random() * 6);
+    }
+    for (let i = 0; i < 3; i++) g.fillRect(50 + Math.random() * 28, 64, 4 + Math.random() * 4, 30 + Math.random() * 30);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  }, []);
+}
+
+function SplatMesh({ splats }: { splats: Splats }) {
+  const tex = useSplatTexture();
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const mats = useMemo(() => Array.from({ length: SPLATS }, () => new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, opacity: 0 })), [tex]);
+  useEffect(() => () => mats.forEach((m) => m.dispose()), [mats]);
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05);
+    splats.items.forEach((it, i) => {
+      const m = refs.current[i]!;
+      it.life = Math.max(0, it.life - dt / 3.5);
+      m.visible = it.life > 0;
+      if (!m.visible) return;
+      m.position.set(it.x, it.y - (1 - it.life) * 0.08, SPLAT_Z - i * 0.002);
+      m.rotation.z = it.a;
+      m.scale.setScalar(it.s * (1 + (1 - it.life) * 0.06));
+      mats[i].color.copy(it.color);
+      mats[i].opacity = Math.min(1, it.life * 1.6) * 0.85;
+    });
+  });
+  return <>{mats.map((m, i) => <mesh key={i} ref={(r) => { refs.current[i] = r; }} material={m} visible={false}><planeGeometry args={[1, 1]} /></mesh>)}</>;
+}
+
 export function SwordScene({ run, blades, session, onOver, clock }: { run: SwordRun; blades: Blades; session: Session; onOver: () => void; clock: { t: number } }) {
   const texture = useBambooTexture();
   const { lights, look } = { lights: save.get().profile.settings.lights, look: save.get().profile.look.gloves };
@@ -199,6 +262,7 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   const shake = useMemo(() => new Shake(), []);
   const swishAt = useRef([0, 0]);
   const overAt = useRef(Infinity);
+  const splats = useMemo(() => new Splats(), []);
   const mats = useMemo(() => Array.from({ length: SLOTS }, () => ({
     skin: new THREE.MeshPhongMaterial({ shininess: 70, side: THREE.DoubleSide }),
     flesh: new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),
@@ -221,9 +285,9 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
     blades.update(world, dt, body.x, body.crouch);
     // Silbido al blandir, como mucho cada cuarto de segundo por espada.
     blades.swords.forEach((s, i) => {
-      if (s.on && s.speed > 2.6 && clock.t - swishAt.current[i] > 0.28) {
+      if (s.slashing && clock.t - swishAt.current[i] > 0.28) {
         swishAt.current[i] = clock.t;
-        audio.fx('swish', Math.min(1, (s.speed - 2.6) / 4));
+        audio.fx('swish', Math.min(1, 0.4 + (s.speed - 1.8) / 5));
       }
     });
     run.update(clock.t, blades.swords);
@@ -233,6 +297,7 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
         audio.fx('slice', Math.min(1, e.speed / 5));
         if (f.gold) audio.fx('coin');
         const juice = f.gold ? GOLD : COLORS[f.kind][1];
+        splats.add(f.cutX, f.cutY, juice, f.r);
         debris.burst(f.cutX, f.cutY, FRUIT_Z, 10 + Math.round(e.speed * 2), 1.6 + e.speed * 0.3, juice, 0.05);
         impact.glow = lights ? 0.6 : 0.2;
         impact.hit(f.cutX, f.cutY, FRUIT_Z + 0.05, e.perfect ? 0.5 : 0.36, f.gold ? GOLD : '#ffffff');
@@ -261,8 +326,8 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
     // Cámara quieta: delante del jugador, mirando a donde vuela la fruta.
-    camera.position.set(0, 1.55, 1.55);
-    camera.rotation.set(-0.13, 0, 0);
+    camera.position.set(0, 1.4, 0.9);
+    camera.rotation.set(-0.1, 0, 0);
     shake.apply(camera, dt);
     debris.update(dt);
 
@@ -282,7 +347,7 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   return (
     <>
       <Sky top="#7fc3a4" mid="#d5ecc9" low={FOG} />
-      <fog attach="fog" args={[FOG, 5, 20]} />
+      <fog attach="fog" args={[FOG, 3.5, 14]} />
       <hemisphereLight args={['#fff6dc', '#4b6b2c', 1.7]} />
       <directionalLight position={[2, 6, 4]} intensity={1.8} color="#fff1cf" />
       <Grove texture={texture} />
@@ -296,6 +361,7 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
       ))}
       {blades.swords.map((_, i) => <SwordMesh key={i} index={i} blades={blades} look={look} />)}
       <Air kind="hojas" />
+      <SplatMesh splats={splats} />
       <ImpactMesh impact={impact} />
       <DebrisMesh debris={debris} />
     </>

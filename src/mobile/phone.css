@@ -106,3 +106,8 @@
 .ph .ph-items button.own { background: linear-gradient(90deg, #fff6dc, #fff); border-left-color: var(--gold) !important; }
 .ph .ph-items button.own .txt { font-size: 19px; }
 .ph-own { margin: -6px 0 0; font-size: 13px; }
+/* Lo seleccionado en la tele, para manejarla con las flechas sin mirar arriba y abajo. */
+.ph-focus { margin: 0; padding: 10px 14px; border-radius: 14px; background: #fff; border-left: 6px solid var(--focus, #ff9d1e); box-shadow: 0 2px 8px rgba(35, 90, 140, .15); display: flex; flex-direction: column; gap: 2px; }
+.ph-focus span { font-size: 12px; font-weight: 700; color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
+.ph-focus b { font-size: 18px; color: var(--ink); } .ph-focus small { font-size: 14px; color: var(--dim); line-height: 1.35; }
+.ph-focus em { font-style: normal; font-size: 12px; font-weight: 700; color: var(--red); margin-top: 2px; }

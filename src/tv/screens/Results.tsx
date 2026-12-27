@@ -65,9 +65,9 @@ export function Results({ s }: { s: Extract<Screen, { id: 'results' }> }) {
         {!!rewards.achievements.length && <div className="medals">{rewards.achievements.map((a, i) => <Medal key={a.id} a={a} i={i} />)}</div>}
       </section>
       <nav className="row">
-        <Btn first className="main" onClick={back}>Continuar</Btn>
-        <Btn onClick={() => start(spec)}>Repetir</Btn>
-        {cooldown && <Btn onClick={() => start({ mode: 'gym', kind: 'cooldown' })}>Vuelta a la calma</Btn>}
+        <Btn first className="main" hint="Vuelve al menú de este modo" onClick={back}>Continuar</Btn>
+        <Btn hint="Juega otra vez lo mismo" onClick={() => start(spec)}>Repetir</Btn>
+        {cooldown && <Btn hint="Estiramientos suaves para terminar" onClick={() => start({ mode: 'gym', kind: 'cooldown' })}>Vuelta a la calma</Btn>}
       </nav>
     </main>
   );

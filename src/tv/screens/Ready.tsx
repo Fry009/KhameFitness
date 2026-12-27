@@ -39,7 +39,7 @@ export function Ready({ spec, title }: { spec: PlaySpec; title: string }) {
       <main className="screen ready">
         <h1>{title}</h1>
         <p className="ready-count" key={left} role="status">{left || '¡Ya!'}</p>
-        <nav className="row"><Btn first onClick={() => go({ id: 'home' })}>Cancelar</Btn><Btn onClick={recalibrate}>Volver a calibrar</Btn></nav>
+        <nav className="row"><Btn first hint="Vuelve al menú sin empezar" onClick={() => go({ id: 'home' })}>Cancelar</Btn><Btn hint="Ponte de frente en el centro y el móvil vuelve a medirte" onClick={recalibrate}>Volver a calibrar</Btn></nav>
       </main>
     );
   }

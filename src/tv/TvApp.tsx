@@ -17,6 +17,7 @@ import { AdventureMenu, BoxingMenu, GymMenu, RhythmMenu, SwordMenu } from './scr
 import { Pair } from './screens/Pair';
 import { Ready } from './screens/Ready';
 import { AchievementToast, Results } from './screens/Results';
+import { FocusHint } from './FocusHint';
 import { Tutorial } from './screens/Tutorial';
 import { pops, stage } from './stage';
 import './tv.css';
@@ -146,6 +147,7 @@ export default function TvApp() {
       <Current screen={shown} />
       <Pops />
       <AchievementToast />
+      <FocusHint key={shown.id} />
       {wipe && <div key={wipe.n} className={`wipe ${wipe.mode}`} aria-hidden="true"><i /><i /><i /></div>}
       {!persistent && screen.id === 'home' && <p className="warnbar">Este navegador no permite guardar datos: tu progreso se perderá al cerrar.</p>}
     </Guard>

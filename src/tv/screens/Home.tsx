@@ -54,10 +54,10 @@ export function Home() {
         ))}
       </aside>
       <nav className="row">
-        <Btn className="me" onClick={() => go({ id: 'profile' })}>Tu perfil</Btn>
-        <Btn onClick={() => go({ id: 'settings', back: 'home' })}>Ajustes</Btn>
-        <Btn onClick={() => go({ id: 'tutorial' })}>Tutorial</Btn>
-        <Btn onClick={() => go({ id: 'pair' })}>Conexión</Btn>
+        <Btn className="me" hint="Tu personaje, tus logros, tu progreso y los ajustes" onClick={() => go({ id: 'profile' })}>Tu perfil</Btn>
+        <Btn hint="Imagen, música, efectos, voz y sensibilidad de los golpes" onClick={() => go({ id: 'settings', back: 'home' })}>Ajustes</Btn>
+        <Btn hint="Aprende cada golpe y movimiento paso a paso" onClick={() => go({ id: 'tutorial' })}>Tutorial</Btn>
+        <Btn hint="Conecta el móvil o cambia de cámara" onClick={() => go({ id: 'pair' })}>Conexión</Btn>
       </nav>
     </main>
   );

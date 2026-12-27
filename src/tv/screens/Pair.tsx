@@ -66,10 +66,10 @@ export function Pair() {
         </div>
       </section>}
       <nav className="row">
-        {phone && <Btn first className="main" onClick={() => go({ id: 'home' })}>Continuar</Btn>}
+        {phone && <Btn first className="main" hint="Al menú principal" onClick={() => go({ id: 'home' })}>Continuar</Btn>}
         {canUseWebcam() && !info?.pair && !info?.direct && <Btn first={!phone} onClick={() => { startWebcam(); go({ id: 'tutorial' }); }}>Jugar aquí con la cámara selfie</Btn>}
-        <Btn onClick={keyboard}>Probar con teclado</Btn>
-        <Btn onClick={() => setHelp(true)}>Ver teclas</Btn>
+        <Btn hint="Juega sin cámara, con el teclado del ordenador" onClick={keyboard}>Probar con teclado</Btn>
+        <Btn hint="Qué tecla hace cada golpe" onClick={() => setHelp(true)}>Ver teclas</Btn>
       </nav>
       {help && (
         <div className="modal" data-modal role="dialog" aria-label="Teclas">

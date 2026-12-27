@@ -13,6 +13,8 @@ export type WireMessage =
   | { t: 'cmd'; a: 'recalibrate' }
   | { t: 'cfg'; stance: 'orthodox' | 'southpaw'; sensitivity: number }
   | { t: 'screen'; title: string }
+  /** Lo que está seleccionado en la tele y qué hace, para navegar desde el móvil. */
+  | { t: 'focus'; label: string; hint?: string }
   /** Juegos disponibles, para elegirlos desde el móvil, y la elección de vuelta. */
   | { t: 'catalog'; modes: CatalogMode[] }
   | { t: 'choose'; mode: string; item: string; opts?: Record<string, string> }

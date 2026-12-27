@@ -87,9 +87,9 @@ export function useMenu(onBack?: () => void, { gestures = true, key = '' as unkn
   }, [gestures, key]);
 }
 
-type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { first?: boolean };
-export function Btn({ first, className = '', ...rest }: BtnProps) {
-  return <button type="button" data-nav={first ? 'first' : ''} className={`btn ${className}`} {...rest} />;
+type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { first?: boolean; /** Qué hace: se lee abajo y en el móvil al seleccionarlo. */ hint?: string };
+export function Btn({ first, hint, className = '', ...rest }: BtnProps) {
+  return <button type="button" data-nav={first ? 'first' : ''} data-hint={hint} className={`btn ${className}`} {...rest} />;
 }
 
 /** Selector de valor manejable con mando: OK pasa a la siguiente opción. */
@@ -98,7 +98,7 @@ export function Choice<T extends string | number | boolean>({ label, hint, value
 }) {
   const i = Math.max(0, options.findIndex((o) => o.v === value));
   return (
-    <button type="button" data-nav={first ? 'first' : ''} className="choice" onClick={() => onChange(options[(i + 1) % options.length].v)}>
+    <button type="button" data-nav={first ? 'first' : ''} data-hint={hint} className="choice" onClick={() => onChange(options[(i + 1) % options.length].v)}>
       <span>{label}{hint && <small>{hint}</small>}</span>
       <b>{options[i].name}</b>
     </button>

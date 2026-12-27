@@ -58,9 +58,9 @@ export function BoxingMenu() {
             ))}
           </section>
           <nav className="row">
-            {next && <Btn first className="main" onClick={() => launch({ mode: 'boxing', foe: next.f, championship: next.c.id, rounds: next.c.rounds, difficulty: 1 })}>Pelear por el {next.c.belt}</Btn>}
-            <Btn first={!next} onClick={() => setFree(true)}>Combate libre</Btn>
-            <Btn onClick={() => launch(TOURNEY_SPEC)}>Torneo sin fin{tourney ? ` · récord ${tourney}` : ''}</Btn>
+            {next && <Btn first className="main" hint="Tu siguiente combate del campeonato: gánalo para avanzar" onClick={() => launch({ mode: 'boxing', foe: next.f, championship: next.c.id, rounds: next.c.rounds, difficulty: 1 })}>Pelear por el {next.c.belt}</Btn>}
+            <Btn first={!next} hint="Elige rival, dificultad y asaltos" onClick={() => setFree(true)}>Combate libre</Btn>
+            <Btn hint="Rivales seguidos, cada vez más duros, hasta que caigas" onClick={() => launch(TOURNEY_SPEC)}>Torneo sin fin{tourney ? ` · récord ${tourney}` : ''}</Btn>
             <Btn onClick={home}>Volver</Btn>
           </nav>
           <section className="panel fight-opts">
@@ -75,7 +75,7 @@ export function BoxingMenu() {
           <Choice label="Cámara" value={settings.view} onChange={(view) => updateSettings({ view })} options={VIEWS} />
           <Choice label="Estilo" value={settings.kicks} onChange={(kicks) => updateSettings({ kicks })} options={STYLES} />
           <Choice label="Asaltos" value={rounds} onChange={setRounds} options={[1, 2, 3, 5].map((v) => ({ v, name: String(v) }))} />
-          <nav className="row"><Btn className="main" onClick={() => launch({ mode: 'boxing', foe, rounds, difficulty })}>¡A pelear!</Btn><Btn onClick={() => setFree(false)}>Volver</Btn></nav>
+          <nav className="row"><Btn className="main" hint="Empieza el combate con lo elegido" onClick={() => launch({ mode: 'boxing', foe, rounds, difficulty })}>¡A pelear!</Btn><Btn onClick={() => setFree(false)}>Volver</Btn></nav>
         </section>
       )}
     </main>
@@ -133,12 +133,12 @@ export function GymMenu() {
             })}
           </div>
         )}
-        <Btn className="main" disabled={own && !custom.length}
+        <Btn className="main" hint="Empieza la rutina con lo elegido arriba" disabled={own && !custom.length}
           onClick={() => launch({ mode: 'gym', kind: 'routine', minutes, focus: own ? 'mixto' : focus, custom: own ? custom : undefined })}>{focus === 'fitboxing' ? `Empezar la clase de ${minutes} minutos` : `Empezar ${minutes} minutos`}</Btn>
       </section>
       <section className="panel free">
         <h2>Práctica libre</h2>
-        {(['saco', 'pera', 'dianas'] as ExerciseId[]).map((e) => <Btn key={e} onClick={() => launch({ mode: 'gym', kind: 'free', exercise: e })}>{EXERCISES[e].name}</Btn>)}
+        {(['saco', 'pera', 'dianas'] as ExerciseId[]).map((e) => <Btn key={e} hint={EXERCISES[e].cue} onClick={() => launch({ mode: 'gym', kind: 'free', exercise: e })}>{EXERCISES[e].name}</Btn>)}
       </section>
       <nav className="row"><Btn onClick={home}>Volver</Btn></nav>
     </main>
@@ -193,7 +193,7 @@ export function AdventureMenu() {
       )}
       {phone && cal?.done && !cal.legs && <p className="alert">El móvil no te ve las piernas: avanzarás solo y sin saltar troncos.</p>}
       <nav className="row">
-        <Btn onClick={() => setShop(!shop)}>{shop ? 'Ver mundos' : 'Equipamiento'}</Btn>
+        <Btn hint={shop ? 'Vuelve a la lista de mundos' : 'Compra guantes, botas y amuletos con tus monedas'} onClick={() => setShop(!shop)}>{shop ? 'Ver mundos' : 'Equipamiento'}</Btn>
         <Btn onClick={home}>Volver</Btn>
       </nav>
     </main>

@@ -25,7 +25,17 @@ export interface Sword {
   prevTip: V3;
   /** Velocidad de la punta, m/s. */
   speed: number;
+  /** Recorrido reciente de la punta (unas décimas de segundo), en metros. */
+  travel?: number;
+  /** En pleno tajo: solo entonces corta. En guardia o moviéndose despacio, no. */
+  slashing: boolean;
 }
+
+/** Un tajo de verdad: la punta recorre al menos esto en un instante... */
+export const SLASH_TRAVEL = 0.24;
+/** ...y sigue cortando mientras no baje de esto. */
+const SLASH_KEEP = 0.13;
+export const SLASH_SPEED = 1.8;
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const len = (a: V3) => Math.hypot(a[0], a[1], a[2]);
@@ -35,7 +45,7 @@ const norm = (a: V3): V3 => {
 };
 const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
 
-const sword = (hand: Sword['hand']): Sword => ({ hand, on: false, grip: [0, 1.2, -0.4], tip: [0, 2, -0.6], prevGrip: [0, 1.2, -0.4], prevTip: [0, 2, -0.6], speed: 0 });
+const sword = (hand: Sword['hand']): Sword => ({ hand, on: false, grip: [0, 1.2, -0.4], tip: [0, 2, -0.6], prevGrip: [0, 1.2, -0.4], prevTip: [0, 2, -0.6], speed: 0, travel: 0, slashing: false });
 
 export class Blades {
   readonly swords: Sword[];
@@ -103,6 +113,10 @@ export class Blades {
       }
       const v = len(sub(s.tip, s.prevTip)) / Math.max(dt, 1e-3);
       s.speed += (v - s.speed) * (1 - Math.exp(-Math.max(dt, 1e-3) / 0.05));
+      // Recorrido de la punta en la última décima de segundo, más o menos: un temblor o la guardia no llegan.
+      const step = this.fresh ? 0 : len(sub(s.tip, s.prevTip));
+      s.travel = (s.travel ?? 0) * Math.exp(-Math.max(dt, 1e-3) / 0.12) + step;
+      s.slashing = s.on && (s.slashing ? s.travel > SLASH_KEEP : s.travel > SLASH_TRAVEL && s.speed > SLASH_SPEED);
     });
     this.fresh = false;
   }

@@ -85,10 +85,10 @@ function PauseMenu({ exit, boxing }: { exit: () => void; boxing: boolean }) {
         <h2>{lost ? (phone ? 'No te veo' : 'Se ha perdido el móvil') : 'Pausa'}</h2>
         <p>{lost ? (phone ? 'Vuelve al centro del encuadre y seguimos.' : 'Comprueba que sigue encendido y en la misma red.') : 'Bebe agua y respira.'}</p>
         <nav className="col">
-          <Btn first className="main" onClick={() => setPaused(false)}>Seguir</Btn>
-          {boxing && <Btn onClick={() => updateSettings({ view: view === 'first' ? 'third' : 'first' })}>Ver en {view === 'first' ? 'tercera' : 'primera'} persona</Btn>}
-          {phone && <Btn onClick={recalibrate}>Volver a calibrar</Btn>}
-          <Btn onClick={exit}>Salir sin guardar</Btn>
+          <Btn first className="main" hint="Vuelve a la partida donde la dejaste" onClick={() => setPaused(false)}>Seguir</Btn>
+          {boxing && <Btn hint="Cambia la cámara: desde tus ojos o viéndote de espaldas" onClick={() => updateSettings({ view: view === 'first' ? 'third' : 'first' })}>Ver en {view === 'first' ? 'tercera' : 'primera'} persona</Btn>}
+          {phone && <Btn hint="Ponte de frente en el centro y el móvil vuelve a medirte" onClick={recalibrate}>Volver a calibrar</Btn>}
+          <Btn hint="Termina ahora; esta partida no cuenta" onClick={exit}>Salir sin guardar</Btn>
         </nav>
       </div>
     </div>

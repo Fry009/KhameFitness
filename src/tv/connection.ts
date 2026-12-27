@@ -31,6 +31,7 @@ export const recalibrate = () => {
   app.set({ cal: null });
   toTracker({ t: 'cmd', a: 'recalibrate' });
 };
+export const announceFocus = (label: string, hint?: string) => link?.send({ t: 'focus', label, hint });
 export const announceScreen = (title: string) => {
   link?.send({ t: 'screen', title });
   // Se manda cada vez: al volver de una partida puede haber mundos nuevos.

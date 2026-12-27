@@ -209,3 +209,13 @@
 .sword-top .lives { display: inline-flex; gap: .35rem; margin-top: .4rem; }
 .sword-top .lives i { font-style: normal; font-size: 1.7rem; line-height: 1; color: rgba(255, 255, 255, .35); } .sword-top .lives i::before { content: '\2665'; }
 .sword-top .lives i.on { color: #ff4d5e; text-shadow: 0 .1rem .3rem rgba(0, 0, 0, .25); }
+/* Lo seleccionado con el mando se ve desde el sofá: anillo grueso, más grande y en oscuro. */
+.tv button:focus, .tv input:focus { outline: .34rem solid var(--focus); outline-offset: .22rem; }
+.tv button:focus { transform: scale(1.06); position: relative; z-index: 1; }
+.tv .btn:not(.main):not([aria-pressed='true']):focus, .tv .choice:focus { background: var(--ink); color: #fff; }
+.tv .choice:focus small { color: #cfe3f3; } .tv .choice:focus b { color: var(--gold); }
+.tv .btn.main:focus { box-shadow: 0 0 0 .2rem #fff, 0 .5rem 1.4rem rgba(217, 43, 48, .45); }
+/* Qué hace lo seleccionado. */
+.focus-hint { position: fixed; right: 3.2rem; bottom: 2.1rem; max-width: 34rem; margin: 0; padding: .7rem 1.2rem; border-radius: 1rem; background: rgba(20, 44, 70, .88); color: #fff; font-weight: 650; font-size: 1.05rem; line-height: 1.35; z-index: 30; pointer-events: none; animation: hint-in .18s ease-out; }
+.focus-hint::before { content: 'OK  '; font-weight: 900; color: var(--gold); white-space: pre; }
+@keyframes hint-in { from { opacity: 0; transform: translateY(.4rem); } }

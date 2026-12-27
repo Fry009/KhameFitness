@@ -214,6 +214,8 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
   const [peer, setPeer] = useState(false);
   const [latency, setLatency] = useState<number | null>(null);
   const [title, setTitle] = useState('');
+  /** Lo seleccionado ahora mismo en la tele. */
+  const [focus, setFocus] = useState<{ label: string; hint?: string } | null>(null);
   const [tv, setTv] = useState<CastInfo & { seen: boolean }>({ on: false, fps: 0, lag: 0, seen: false });
   const onCast = useCallback((s: CastInfo) => setTv((v) => ({ ...s, seen: v.seen || s.on })), []);
   const [modes, setModes] = useState<CatalogMode[]>([]);
@@ -276,6 +278,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
             return m.title;
           });
         } else if (m.t === 'catalog') setModes(m.modes);
+        else if (m.t === 'focus') setFocus({ label: m.label, hint: m.hint });
         tracker.onMessage(m);
       },
     });
@@ -371,6 +374,9 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
             ? <button className="ph-main" onClick={() => setChoosing(true)}>{picked ? 'Elegir otro juego' : 'Elegir juego'}</button>
             : <p className="ph-wait">Cargando los juegos de la TV…</p>)}
         {title && <p className="ph-title">En la TV: <b>{title}</b></p>}
+        {!playing && focus && peer && (
+          <p className="ph-focus" role="status"><span>Seleccionado</span><b>{focus.label}</b>{focus.hint && <small>{focus.hint}</small>}<em>Pulsa OK para elegirlo</em></p>
+        )}
         <div className="ph-remote" role="group" aria-label="Mando">
           <button className="up" aria-label="Arriba" disabled={!peer} onClick={() => nav('up')} />
           <button className="left" aria-label="Izquierda" disabled={!peer} onClick={() => nav('left')} />

@@ -18,7 +18,7 @@ function pose(parts: Partial<Record<number, [number, number, number]>>) {
 }
 
 const sword = (from: [V3, V3], to: [V3, V3], speed = 4, hand: Sword['hand'] = 'R'): Sword =>
-  ({ hand, on: true, prevGrip: from[0], prevTip: from[1], grip: to[0], tip: to[1], speed });
+  ({ hand, on: true, prevGrip: from[0], prevTip: from[1], grip: to[0], tip: to[1], speed, slashing: speed >= 1.8 });
 /** Un tajo de lado a lado que pasa por (x, y) con la punta. */
 const across = (x: number, y: number, speed = 4): Sword =>
   sword([[x - 0.9, y - 0.3, -0.4], [x - 0.5, y, -1.2]], [[x + 0.1, y - 0.3, -0.4], [x + 0.5, y, -1.2]], speed);
@@ -66,6 +66,24 @@ describe('fruta al vuelo', () => {
     expect(g.state).toBe('miss');
     expect(run.combo).toBe(0);
     expect(run.drain().some((e) => e.e === 'miss')).toBe(true);
+  });
+
+  it('en guardia la espada no corta: solo un tajo de verdad', () => {
+    const b = new Blades('two', 'R');
+    // Quieto en guardia, con el temblor normal de la cámara.
+    for (let i = 0; i < 30; i++) {
+      const j = (i % 2 ? 1 : -1) * 0.008;
+      b.update(pose({ [LM.wristL]: [0.05 + j, -0.55, -0.3], [LM.wristR]: [-0.05 + j, -0.55, -0.3] }), 1 / 30);
+      expect(b.swords[0].slashing).toBe(false);
+    }
+    // Un tajo amplio de un lado a otro sí.
+    let slashed = false;
+    for (let i = 0; i <= 8; i++) {
+      const x = 0.35 - i * 0.09;
+      b.update(pose({ [LM.wristL]: [x + 0.05, -0.5 + i * 0.03, -0.35], [LM.wristR]: [x - 0.05, -0.5 + i * 0.03, -0.35], [LM.elbowL]: [x + 0.1, -0.25, -0.1], [LM.elbowR]: [x, -0.25, -0.1] }), 1 / 30);
+      slashed ||= b.swords[0].slashing;
+    }
+    expect(slashed).toBe(true);
   });
 
   it('un tajo lento solo empuja, y moverse rápido da tajo limpio', () => {

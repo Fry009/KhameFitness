@@ -39,7 +39,7 @@ export const SWORD_STYLES: { v: SwordStyle; name: string; text: string }[] = [
 export const FRUITS = ['sandia', 'naranja', 'manzana', 'limon', 'pina', 'kiwi'] as const;
 export type FruitKind = (typeof FRUITS)[number] | 'bomba';
 /** Radio de cada pieza, en metros. */
-export const SIZE: Record<FruitKind, number> = { sandia: 0.16, naranja: 0.1, manzana: 0.095, limon: 0.085, pina: 0.12, kiwi: 0.08, bomba: 0.12 };
+export const SIZE: Record<FruitKind, number> = { sandia: 0.21, naranja: 0.135, manzana: 0.13, limon: 0.115, pina: 0.16, kiwi: 0.11, bomba: 0.15 };
 export const LIVES = 3;
 
 /** Plano en el que vuela la fruta: al alcance de la hoja. */
@@ -50,10 +50,8 @@ export const GRAVITY = 4.6;
 export const FLOOR = 0.15;
 /** Cuánta velocidad conserva al rebotar. */
 const BOUNCE = 0.72;
-/** Más despacio, la hoja solo empuja. Bajo a propósito: vale un tajo tranquilo. */
-export const MIN_SPEED = 1.1;
 /** Holgura alrededor de la fruta: la cámara del móvil no es exacta. */
-const REACH = 0.13;
+const REACH = 0.1;
 /** Por fuera de la pantalla, a los lados y por debajo. */
 const OUT_X = 2.5, OUT_Y = -0.45;
 
@@ -242,7 +240,8 @@ export class SwordRun {
         continue;
       }
       for (const s of swords) {
-        if (!s.on || s.speed < MIN_SPEED) continue;
+        // Solo un tajo de verdad corta: en guardia, la espada no hace nada.
+        if (!s.on || !s.slashing) continue;
         const v = slices(s, x, y, f.r);
         if (!v) continue;
         f.state = 'cut';
