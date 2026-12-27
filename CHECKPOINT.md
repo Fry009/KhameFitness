@@ -1,11 +1,12 @@
-# Checkpoint — 26-12-2026
+# Checkpoint — 27-12-2026
 
 ## Dónde estamos
 
 - **Google Play** (`com.khamesoul.khamefitness`, ficha en `store/ficha.md`):
-  - 1.0.0 y 1.0.1 publicadas en producción (178 países).
-  - **1.0.2 (10002) enviada a revisión** el 26-12-2026, lanzamiento al 100 %. Notas solo en `es-ES`.
-- **Git**: `main` en github.com/Fry009/KhameFitness. Última versión: «KhameBox 1.0.2».
+  - 1.0.0, 1.0.1 y 1.0.2 publicadas en producción (178 países).
+  - **1.0.3 (10003) enviada a revisión** el 27-12-2026, lanzamiento al 100 %. Notas solo en `es-ES`.
+  - La 1.0.3 también está instalada en el Poco X3 Pro.
+- **Git**: `main` en github.com/Fry009/KhameFitness. Última versión: «KhameBox 1.0.3».
 
 ## Qué trae cada versión
 
@@ -22,9 +23,24 @@
   - **Cámara frontal gran angular** (`WideCamera.java`, cabecera `x-lens: front`). Solo aparece si el móvil tiene una frontal más abierta que la normal; en el Poco X3 Pro, probablemente no.
   - **Menú del móvil con las tarjetas de la tele** (`src/mobile/Chooser.tsx`, dibujos compartidos en `src/tv/modeArt.ts`). El catálogo envía estrellas, récords, rivales ganados y el siguiente combate.
 
+- **1.0.3**
+  - **Torneo sin fin** (`src/modes/boxing/tournament.ts`): rivales seguidos, cada vez más difíciles, hasta que aguantes. Récords en `records['torneo']`.
+  - **Golpes sin fantasmas**: el reconocedor ignora la mano que vuelve del reposo, los uppercuts desde muy abajo y el braceo al correr. Las patadas ya no disparan rodillazos. Tests en `tests/recognizer.phantoms.test.ts`.
+  - **Tu perfil**: personaje (peinados, ropa, altura, color, «Sorpréndeme»), 27 logros, progreso y ajustes.
+  - **Fruta al vuelo** (sustituye a la Senda del Bambú):
+    - La fruta entra por abajo y por los lados y bota una vez.
+    - Hay bombas y tienes 3 vidas.
+    - Solo corta un tajo de verdad (`slashing` en `blade.ts`); en guardia no corta.
+    - El zumo salpica la pared.
+  - **Menús con el mando**: el botón enfocado se ve claro y abajo sale qué hace (`src/tv/FocusHint.tsx`). El móvil muestra lo seleccionado en la tele (mensaje `focus`).
+  - **Móvil**: la vista de la cámara muestra el fotograma entero (`object-fit: contain`). Tiene «Seguir» en la pausa y el menú vuelve a abrirse al salir de una partida.
+
 ## Pendiente
 
-- **Probar la espada con la cámara de verdad.** Los tests cubren la lógica, pero con el teclado no se puede cortar.
+- **Probar Fruta al vuelo y las ayudas del menú con la cámara de verdad.** Ajustar si hace falta:
+  - velocidad de la fruta que entra por los lados
+  - cantidad de bombas
+  - umbral del tajo (`SLASH_TRAVEL`, `SLASH_SPEED`)
 - **Precio de 1,99 €.** Play no deja pasar a pago una app que salió gratis. Propuesto: desbloqueo con un solo pago dentro de la app, con algo gratis para probar. Falta que Fran decida qué queda gratis. Las cuentas de KhameSoul, como testers de licencia, lo tendrían sin pagar.
 - **Aventura**: obstáculos para golpear agachado y para moverse de lado.
 - **Voz del robot** (la de Loquendo se descartó).
@@ -32,7 +48,7 @@
 
 ## Cómo compilar y subir
 
-- Web: `npm run build`. Tests: `npx vitest run` (145).
+- Web: `npm run build`. Tests: `npx vitest run` (183).
 - APK/AAB: `scripts/build-apk.sh` (con `AAB=1` sale el bundle de Play).
   - La firma está en `~/Documents/claves/khamefitness-keystore.properties`, fuera del repo.
   - La versión sale de `package.json`: código `a*10000+b*100+c`.
