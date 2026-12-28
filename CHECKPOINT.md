@@ -47,7 +47,7 @@
   - Cada rutina empieza por un ejercicio distinto, celebra el objetivo cumplido y, si la cámara no ve las piernas, cambia lo que no se puede contar (`withoutLegs`).
   - Falta probarlo con la cámara de verdad: umbrales en `CONE` y `LOW`.
 
-- **1.0.6** (en pruebas, sin publicar): Fruta al vuelo más arcade.
+- **1.1.0** (10100): Fruta al vuelo más arcade.
   - Solo corta un tajo rápido y con dirección: la punta avanza 42 cm en 0,15 s casi en línea recta (`SLASH_REACH`, `KEEP_SPEED` en `blade.ts`). No cuentan el temblor, los pasos ni la mano quieta.
   - La fruta entra por ocho sitios (abajo, esquinas, lados y arriba) y en oleadas: abanico, cruce, lluvia, ráfaga y rodeo (`run.ts`).
   - Fruta casi el doble de grande en pantalla y un 30 % más de vuelo (`SIZE`, `FLOAT`). Cortar varias de un tajo, o la dorada, da cámara lenta, acercamiento y destello (`SLOW` en `SwordScene.tsx`).
