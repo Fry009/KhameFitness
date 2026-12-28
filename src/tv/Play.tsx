@@ -12,7 +12,7 @@ import { attackKind, attackSide, Match } from '../modes/boxing/match';
 import { CHAMPIONSHIPS, opponent } from '../modes/boxing/opponents';
 import { Tournament, tourneyKey } from '../modes/boxing/tournament';
 import { GymScene } from '../modes/gym/GymScene';
-import { buildRoutine, cooldownBlocks, EXERCISES, warmupBlocks } from '../modes/gym/routine';
+import { buildRoutine, cooldownBlocks, EXERCISES, warmupBlocks, withoutLegs, type Block } from '../modes/gym/routine';
 import { GymSession } from '../modes/gym/session';
 import { buildChart, LEVELS } from '../modes/rhythm/chart';
 import { RhythmScene } from '../modes/rhythm/RhythmScene';
@@ -239,16 +239,21 @@ function Rhythm({ spec }: { spec: Of<'rhythm'> }) {
 function Gym({ spec }: { spec: Of<'gym'> }) {
   const s = save.get().profile.settings;
   const free = spec.kind === 'free';
-  const [gym] = useState(() => new GymSession(
-    spec.kind === 'routine' ? buildRoutine(spec.minutes, spec.focus, s.intensity, s.restSeconds, spec.custom)
+  // Sin piernas a la vista no se cuentan pasos ni patadas: se cambian por otra cosa.
+  const fit = (b: Block[]) => (free || input.source !== 'phone' || input.legs ? b : withoutLegs(b));
+  const [gym] = useState(() => new GymSession(fit(
+    spec.kind === 'routine' ? buildRoutine(spec.minutes, spec.focus, s.intensity, s.restSeconds, spec.custom, Math.floor(Math.random() * 60))
     : spec.kind === 'free' ? [{ kind: 'work', exercise: spec.exercise, seconds: 1, stage: 'principal' }]
-    : spec.kind === 'warmup' ? warmupBlocks() : cooldownBlocks(),
+    : spec.kind === 'warmup' ? warmupBlocks() : cooldownBlocks()),
     s.intensity, s.stance, free));
   const session = useSession('gym', spec);
   const title = spec.kind === 'routine' ? spec.focus === 'fitboxing' && !spec.custom ? `Clase de fitboxing de ${spec.minutes} min` : `Rutina de ${spec.minutes} min` : spec.kind === 'free' ? EXERCISES[spec.exercise].name : spec.kind === 'warmup' ? 'Calentamiento' : 'Vuelta a la calma';
   const over = () => session.finish({
     title, score: gym.score, won: true, headline: '¡Buen trabajo!',
-    lines: gym.combosDone ? [['Combinaciones', String(gym.combosDone)]] : [],
+    lines: [
+      ...(gym.goals ? [['Objetivos cumplidos', String(gym.goals)] as [string, string]] : []),
+      ...(gym.combosDone ? [['Combinaciones', String(gym.combosDone)] as [string, string]] : []),
+    ],
   });
   useScene('gym', <GymScene gym={gym} session={session} onOver={over} />, [gym]);
   useTick(10);
@@ -272,6 +277,11 @@ function Gym({ spec }: { spec: Of<'gym'> }) {
       {gym.block.exercise === 'combos' && !rest && (
         <ol className="combo-seq">{gym.combo.map((c, i) => <li key={i} className={`${c.hand} ${i < gym.comboAt ? 'done' : i === gym.comboAt ? 'now' : ''}`}>{c.label}<small>{c.hand === 'L' ? 'izquierda' : 'derecha'}</small></li>)}</ol>
       )}
+      {gym.block.exercise === 'bajapega' && !rest && (
+        <ol className="combo-seq">{['Sentadilla', 'Golpe', 'Golpe'].map((name, i) => <li key={i} className={`${i ? '' : 'R'} ${i < gym.stage ? 'done' : i === gym.stage ? 'now' : ''}`}>{name}<small>{i ? 'al subir' : 'baja la cadera'}</small></li>)}</ol>
+      )}
+      {!rest && gym.order && <div className="cue order">{gym.order.text}{gym.order.span !== Infinity && <Bar v={gym.order.life / gym.order.span} />}</div>}
+      {!rest && gym.block.exercise === 'barra' && <div className="cue order">{gym.bar.side === 0 ? 'Ponte a un lado de la barra' : gym.bar.side < 0 ? 'Pasa a la derecha' : 'Pasa a la izquierda'}</div>}
       {!free && <Bar v={gym.elapsed / gym.total} className="total" />}
       <button type="button" className="tip" onClick={() => (free ? over() : gym.skip())}>{free ? 'OK para terminar' : 'OK para pasar al siguiente'}</button>
       <Fit session={session} />

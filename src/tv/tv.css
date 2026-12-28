@@ -102,6 +102,7 @@
 .fighter.foe { text-align: right; } .foe .bar b { transform-origin: right; } .foe .st { margin-left: auto; }
 .clock { text-align: center; } .clock b { display: block; font-size: 2.6rem; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; } .clock span { font-weight: 650; font-size: .95rem; }
 .cue { position: absolute; left: 50%; bottom: 7rem; transform: translateX(-50%); padding: .5rem 1.8rem; border-radius: 1.2rem; background: var(--gold); color: var(--ink); font-size: 2.6rem; font-weight: 900; font-stretch: 118%; text-shadow: none; white-space: nowrap; text-align: center; } .cue small { display: block; font-size: 1rem; font-stretch: 100%; font-weight: 650; } .cue.go { background: var(--red); color: #fff; }
+.cue.order { left: calc(50% - 11rem); bottom: auto; top: 2.4rem; min-width: 18rem; font-size: 2.3rem; } .cue.order .bar { margin-top: .4rem; box-shadow: none; }
 .big { position: absolute; top: 28%; left: 0; right: 0; text-align: center; } .big h2 { font-size: 6rem; font-stretch: 125%; } .big p { font-size: 1.6rem; font-weight: 700; margin-top: .5rem; } .big .bar { box-shadow: 0 0 0 .16rem #fff, 0 .2rem .6rem rgba(15, 50, 90, .4); width: 26rem; height: 1.4rem; margin: 1rem auto; }
 .combo { position: absolute; left: 3.2rem; top: 9rem; font-weight: 700; font-size: 1.1rem; } .combo b { font-size: 3rem; font-weight: 900; color: var(--gold); }
 .fit { position: absolute; font-size: 1.15rem; left: 3.2rem; bottom: 2.2rem; padding: .5rem 1.2rem; border-radius: 2rem; background: rgba(20, 70, 120, .62); display: grid; grid-auto-flow: column; grid-gap: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -131,7 +132,7 @@
   .screen > .row { grid-auto-flow: row; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); justify-content: stretch; }
   .panel, .panel.wide, .songs, .belts, .goals, .tut-text, .cols { width: 100%; } .modes { grid-template-columns: 1fr 1fr; } .pair-card { grid-template-columns: 14rem 1fr; }
   .worlds { grid-template-columns: 1fr 1fr; } .frame { top: auto; bottom: 7rem; right: 2rem; height: 52%; max-width: none; } .vs { bottom: 8rem; right: 2rem; }
-  .gym-card { left: 2rem; right: 2rem; width: auto; } .combo-seq { right: 2rem; } .fight-top, .beat-top, .adv-top { left: 1.6rem; right: 1.6rem; } .cue { font-size: 2.2rem; bottom: 10rem; }
+  .gym-card { left: 2rem; right: 2rem; width: auto; } .combo-seq { right: 2rem; } .fight-top, .beat-top, .adv-top { left: 1.6rem; right: 1.6rem; } .cue { font-size: 2.2rem; bottom: 10rem; } .cue.order { left: 50%; top: auto; bottom: 10rem; }
 }
 .hurt-flash { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: radial-gradient(ellipse at center, transparent 45%, rgba(229, 40, 45, .7) 105%); opacity: 0; animation: hurt .55s ease-out; }
 @keyframes hurt { 0% { opacity: 1; } 100% { opacity: 0; } }

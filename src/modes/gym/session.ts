@@ -1,10 +1,13 @@
 import type { Intensity } from '../../fitness/types';
-import type { BodyState, FormHint, Hand, Move, PunchMove } from '../../pose/types';
+import { BarPass, nextCone, nextReflex, orderDone, zoneOf, type Order } from './orders';
+import { neutralBody, type BodyState, type FormHint, type Hand, type Move, type PunchMove } from '../../pose/types';
 import { comboCount, comboSteps, EXERCISES, type Block, type ComboStep } from './routine';
 
 export type GymEvent =
   | { e: 'block'; block: Block } | { e: 'rep'; n: number } | { e: 'impact'; hand: Hand; power: number }
-  | { e: 'combo' } | { e: 'comboStep' } | { e: 'beat' } | { e: 'form'; hint: FormHint } | { e: 'tick'; n: number } | { e: 'cheer'; text: string } | { e: 'over' };
+  | { e: 'combo' } | { e: 'comboStep' } | { e: 'beat' } | { e: 'form'; hint: FormHint } | { e: 'tick'; n: number } | { e: 'cheer'; text: string } | { e: 'over' }
+  /** Orden nueva, orden a la que no se llega, roce con la barra y objetivo del ejercicio cumplido. */
+  | { e: 'order'; order: Order } | { e: 'late' } | { e: 'touch' } | { e: 'goal' };
 
 export const FORM_TEXT: Record<FormHint, string> = {
   'squat-bend': 'Baja la cadera, no solo la espalda',
@@ -29,6 +32,15 @@ export class GymSession {
   combosDone = 0;
   target: Target | null = null;
   misses = 0;
+  order: Order | null = null;
+  /** Aciertos seguidos en reflejos y pasadas limpias bajo la barra. */
+  streak = 0;
+  goals = 0;
+  bar = new BarPass();
+  /** «Baja y pega»: 0 toca sentadilla; 1 y 2, golpes. */
+  stage = 0;
+  private body = neutralBody();
+  private orders = 0;
   over = false;
   events: GymEvent[] = [];
   private comboIndex = 0;
@@ -73,6 +85,9 @@ export class GymSession {
     this.target = null;
     this.lastTick = 0;
     this.cheerAt = 14;
+    this.order = null;
+    this.orders = this.streak = this.stage = 0;
+    this.bar = new BarPass();
     if (this.block.kind === 'work' && this.block.exercise === 'combos') this.nextCombo();
     this.events.push({ e: 'block', block: this.block });
   }
@@ -93,9 +108,14 @@ export class GymSession {
     this.totalReps++;
     this.score += points;
     this.events.push({ e: 'rep', n: this.reps });
+    if (this.goal > 0 && this.reps === this.goal) {
+      this.goals++;
+      this.score += 50;
+      this.events.push({ e: 'goal' });
+    }
   }
 
-  move(m: Move, _body: BodyState) {
+  move(m: Move, body: BodyState) {
     if (this.over) return;
     if (m.k === 'form') {
       this.events.push({ e: 'form', hint: m.hint });
@@ -103,12 +123,81 @@ export class GymSession {
     }
     if (this.block.kind === 'rest') return;
     const ex = this.block.exercise;
+    if (ex === 'bajapega') return this.squatPunch(m);
+    if (ex === 'reflejos') {
+      const kind = this.order?.kind;
+      if ((kind === 'golpe' && m.k === 'punch') || (kind === 'brazos' && m.k === 'armsUp') || (kind === 'agachar' && m.k === 'squat')) this.obey(body);
+      return;
+    }
     if (m.k === 'punch') this.punch(m);
+    else if (ex === 'patadas' && m.k === 'kick') {
+      this.events.push({ e: 'impact', hand: m.side, power: Math.max(0.6, m.power) });
+      this.rep(15 + Math.round(m.power * 10));
+    }
     else if (
       (ex === 'sentadillas' && m.k === 'squat') || (ex === 'rodillas' && m.k === 'knee') ||
       ((ex === 'marcha' || ex === 'carrera') && m.k === 'step') || (ex === 'brazos' && m.k === 'armsUp') ||
-      (ex === 'esquivas' && m.k === 'dodge')
+      (ex === 'esquivas' && m.k === 'dodge') || (ex === 'saltos' && m.k === 'jack')
     ) this.rep(ex === 'sentadillas' ? 25 : 10);
+  }
+
+  private squatPunch(m: Move) {
+    if (m.k === 'squat') this.stage = 1;
+    else if (m.k !== 'punch') return;
+    else {
+      this.events.push({ e: 'impact', hand: m.hand, power: m.power });
+      if (!this.stage || ++this.stage < 3) return;
+      this.stage = 0;
+      this.rep(35);
+    }
+  }
+
+  /** Orden cumplida: cuanto antes, más puntos. */
+  private obey(body: BodyState) {
+    const o = this.order!;
+    this.streak++;
+    this.rep(o.span === Infinity ? (o.low ? 20 : 12) : 10 + Math.round(15 * (o.life / o.span)) + Math.min(10, this.streak));
+    this.order = null;
+    this.ask(body);
+  }
+
+  private ask(body: BodyState) {
+    if (this.over || this.block.kind !== 'work') return;
+    const ex = this.block.exercise;
+    if (ex === 'conos') this.order = nextCone(zoneOf(body.x), this.orders++, this.rand);
+    else if (ex === 'reflejos') {
+      // Se empieza con calma y, con la racha, hay menos tiempo.
+      const span = (3.1 - Math.min(1, this.streak * 0.08)) / PACE[this.intensity];
+      this.order = nextReflex(this.lastOrder, body, span, this.rand);
+    } else return;
+    this.lastOrder = this.order;
+    this.events.push({ e: 'order', order: this.order });
+  }
+  private lastOrder: Order | null = null;
+
+  private floor(dt: number, body: BodyState) {
+    const ex = this.block.exercise;
+    if (ex === 'barra') {
+      const r = this.bar.update(body);
+      if (r === 'pasa') {
+        this.streak++;
+        this.rep(20 + Math.min(10, this.streak * 2));
+      } else if (r === 'toca') {
+        this.streak = 0;
+        this.misses++;
+        this.events.push({ e: 'touch' });
+      }
+      return;
+    }
+    if (ex !== 'conos' && ex !== 'reflejos') return;
+    if (!this.order) return this.ask(body);
+    if (orderDone(this.order, body)) return this.obey(body);
+    this.order.life -= dt;
+    if (this.order.life > 0) return;
+    this.streak = 0;
+    this.misses++;
+    this.events.push({ e: 'late' });
+    this.ask(body);
   }
 
   private punch(p: PunchMove) {
@@ -148,9 +237,10 @@ export class GymSession {
     this.events.push({ e: 'beat' });
   }
 
-  update(dt: number) {
+  update(dt: number, body: BodyState = this.body) {
     if (this.over) return;
     this.elapsed += dt;
+    if (this.block.kind === 'work') this.floor(dt, body);
     if (this.block.exercise === 'dianas' && this.block.kind === 'work') {
       if (!this.target) {
         const hand: Hand = this.rand() < 0.5 ? 'L' : 'R';

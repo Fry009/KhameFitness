@@ -189,7 +189,7 @@ describe('ritmo', () => {
 
 describe('gimnasio', () => {
   it.each([5, 10, 15, 20, 30])('rutina de %i minutos exacta', (min) => {
-    for (const focus of ['mixto', 'boxeo', 'cardio', 'piernas'] as const)
+    for (const focus of ['mixto', 'boxeo', 'cardio', 'piernas', 'agilidad'] as const)
       for (const rest of [0, 10, 20, 40]) {
         const r = buildRoutine(min, focus, 'media', rest);
         expect(r.reduce((s, b) => s + b.seconds, 0)).toBe(min * 60);

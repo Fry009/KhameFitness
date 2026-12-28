@@ -4,8 +4,9 @@ import type { Hand, PunchType } from '../../pose/types';
 
 export type ExerciseId =
   | 'saco' | 'combos' | 'pera' | 'dianas' | 'sentadillas' | 'rodillas' | 'marcha' | 'carrera' | 'brazos' | 'esquivas'
+  | 'conos' | 'barra' | 'reflejos' | 'bajapega' | 'saltos' | 'patadas'
   | 'respirar' | 'estirar';
-export type Focus = 'mixto' | 'boxeo' | 'cardio' | 'piernas' | 'fitboxing';
+export type Focus = 'mixto' | 'boxeo' | 'cardio' | 'piernas' | 'agilidad' | 'fitboxing';
 
 export interface Exercise {
   id: ExerciseId;
@@ -14,7 +15,7 @@ export interface Exercise {
   unit: string;
   /** Repeticiones por segundo a intensidad media. */
   pace: number;
-  station: 'saco' | 'pera' | 'dianas' | 'suelo';
+  station: 'saco' | 'pera' | 'dianas' | 'suelo' | 'carril';
 }
 
 export const EXERCISES: Record<ExerciseId, Exercise> = {
@@ -28,6 +29,12 @@ export const EXERCISES: Record<ExerciseId, Exercise> = {
   carrera: { id: 'carrera', name: 'Carrera en el sitio', cue: 'Corre con pasos cortos y ligeros', unit: 'pasos', pace: 2.5, station: 'suelo' },
   brazos: { id: 'brazos', name: 'Brazos arriba', cue: 'Sube las dos manos por encima de la cabeza', unit: 'reps', pace: 0.5, station: 'suelo' },
   esquivas: { id: 'esquivas', name: 'Esquivas laterales', cue: 'Desplázate a un lado y vuelve al centro', unit: 'reps', pace: 0.55, station: 'suelo' },
+  conos: { id: 'conos', name: 'De cono en cono', cue: 'Ve de lado al cono encendido. Si está azul, agáchate a tocarlo y sube', unit: 'conos', pace: 0.42, station: 'carril' },
+  barra: { id: 'barra', name: 'Bajo la barra', cue: 'Agáchate, cruza por debajo y levántate al otro lado', unit: 'pasadas', pace: 0.36, station: 'carril' },
+  reflejos: { id: 'reflejos', name: 'Reflejos', cue: 'Haz lo que pida el entrenador antes de que se acabe el tiempo', unit: 'aciertos', pace: 0.42, station: 'carril' },
+  bajapega: { id: 'bajapega', name: 'Baja y pega', cue: 'Una sentadilla y, al subir, izquierda y derecha', unit: 'series', pace: 0.24, station: 'saco' },
+  saltos: { id: 'saltos', name: 'Saltos de payaso', cue: 'Salta abriendo piernas y brazos, y vuelve a cerrar', unit: 'reps', pace: 0.6, station: 'suelo' },
+  patadas: { id: 'patadas', name: 'Patadas al saco', cue: 'Sube la rodilla, estira la pierna y vuelve a la guardia', unit: 'patadas', pace: 0.42, station: 'saco' },
   respirar: { id: 'respirar', name: 'Respiración', cue: 'Inspira subiendo los brazos, suelta al bajarlos', unit: '', pace: 0, station: 'suelo' },
   estirar: { id: 'estirar', name: 'Estiramiento lateral', cue: 'Inclínate despacio a cada lado', unit: '', pace: 0, station: 'suelo' },
 };
@@ -39,16 +46,17 @@ export interface Block {
 }
 
 const POOLS: Record<Focus, ExerciseId[]> = {
-  mixto: ['combos', 'sentadillas', 'saco', 'rodillas', 'pera', 'esquivas', 'dianas', 'carrera'],
-  boxeo: ['combos', 'saco', 'dianas', 'pera', 'esquivas', 'saco'],
-  cardio: ['carrera', 'pera', 'rodillas', 'brazos', 'saco', 'marcha'],
-  piernas: ['sentadillas', 'rodillas', 'marcha', 'sentadillas', 'esquivas', 'carrera'],
+  mixto: ['combos', 'barra', 'saco', 'conos', 'pera', 'bajapega', 'reflejos', 'sentadillas', 'dianas', 'saltos', 'patadas', 'rodillas'],
+  boxeo: ['combos', 'barra', 'saco', 'dianas', 'bajapega', 'pera', 'esquivas'],
+  cardio: ['carrera', 'conos', 'pera', 'saltos', 'rodillas', 'reflejos', 'saco'],
+  piernas: ['sentadillas', 'conos', 'rodillas', 'barra', 'patadas', 'bajapega', 'carrera'],
+  agilidad: ['conos', 'barra', 'reflejos', 'esquivas', 'bajapega', 'saltos'],
   fitboxing: ['combos', 'rodillas', 'combos', 'sentadillas'],
 };
 const WORK: Record<Intensity, number> = { suave: 35, media: 45, alta: 50 };
 
-/** Rutina que dura exactamente los minutos pedidos, con calentamiento y vuelta a la calma. */
-export function buildRoutine(minutes: number, focus: Focus, intensity: Intensity, rest: number, custom?: ExerciseId[]): Block[] {
+/** Rutina que dura exactamente los minutos pedidos, con calentamiento y vuelta a la calma. `turn`: por qué ejercicio empieza, para que no salga siempre igual. */
+export function buildRoutine(minutes: number, focus: Focus, intensity: Intensity, rest: number, custom?: ExerciseId[], turn = 0): Block[] {
   if (focus === 'fitboxing' && !custom?.length) return buildFitboxing(minutes, intensity);
   const total = minutes * 60;
   const warm = Math.round(total * 0.14);
@@ -60,7 +68,9 @@ export function buildRoutine(minutes: number, focus: Focus, intensity: Intensity
       blocks.push({ kind: 'work', exercise, stage, seconds: i === ids.length - 1 ? secs - each * (ids.length - 1) : each }));
   };
   split(['marcha', 'brazos'], warm, 'calentamiento');
-  const pool = custom?.length ? custom : POOLS[focus];
+  const list = custom?.length ? custom : POOLS[focus];
+  const from = custom?.length ? 0 : turn % list.length;
+  const pool = [...list.slice(from), ...list.slice(0, from)];
   let left = total - warm - cool;
   const work = WORK[intensity];
   for (let i = 0; left > 0; i++) {
@@ -77,6 +87,10 @@ export function buildRoutine(minutes: number, focus: Focus, intensity: Intensity
   split(['estirar', 'respirar'], cool, 'calma');
   return blocks;
 }
+
+/** Si la cámara no ve las piernas, lo que se cuenta con ellas se cambia por algo que sí se ve. */
+const NO_LEGS: Partial<Record<ExerciseId, ExerciseId>> = { marcha: 'brazos', carrera: 'conos', rodillas: 'esquivas', saltos: 'brazos', patadas: 'saco' };
+export const withoutLegs = (blocks: Block[]) => blocks.map((b) => ({ ...b, exercise: NO_LEGS[b.exercise] ?? b.exercise }));
 
 export const warmupBlocks = (): Block[] => [
   { kind: 'work', exercise: 'marcha', seconds: 30, stage: 'calentamiento' },
@@ -107,7 +121,7 @@ export const comboSteps = (i: number, stance: 'orthodox' | 'southpaw'): ComboSte
 export const comboCount = COMBOS.length;
 export const targetRand = seeded(77);
 
-const CARDIO: ExerciseId[] = ['rodillas', 'sentadillas', 'esquivas', 'carrera'];
+const CARDIO: ExerciseId[] = ['rodillas', 'barra', 'sentadillas', 'conos', 'saltos', 'carrera'];
 const ROUND_COMBOS: Record<Intensity, number> = { suave: 40, media: 50, alta: 55 };
 
 /**

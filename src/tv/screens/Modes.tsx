@@ -108,8 +108,8 @@ export function RhythmMenu() {
   );
 }
 
-const FOCUS: { v: Focus; name: string }[] = [{ v: 'mixto', name: 'Completo' }, { v: 'boxeo', name: 'Boxeo' }, { v: 'cardio', name: 'Cardio' }, { v: 'piernas', name: 'Piernas' }, { v: 'fitboxing', name: 'Clase de fitboxing' }];
-const PICKS: ExerciseId[] = ['saco', 'combos', 'pera', 'dianas', 'sentadillas', 'rodillas', 'carrera', 'brazos', 'esquivas'];
+const FOCUS: { v: Focus; name: string }[] = [{ v: 'mixto', name: 'Completo' }, { v: 'boxeo', name: 'Boxeo' }, { v: 'cardio', name: 'Cardio' }, { v: 'piernas', name: 'Piernas' }, { v: 'agilidad', name: 'Agilidad' }, { v: 'fitboxing', name: 'Clase de fitboxing' }];
+const PICKS: ExerciseId[] = ['saco', 'combos', 'pera', 'dianas', 'patadas', 'bajapega', 'conos', 'barra', 'reflejos', 'esquivas', 'sentadillas', 'rodillas', 'saltos', 'carrera', 'brazos'];
 
 export function GymMenu() {
   const [minutes, setMinutes] = useState(10);
@@ -136,10 +136,10 @@ export function GymMenu() {
         <Btn className="main" hint="Empieza la rutina con lo elegido arriba" disabled={own && !custom.length}
           onClick={() => launch({ mode: 'gym', kind: 'routine', minutes, focus: own ? 'mixto' : focus, custom: own ? custom : undefined })}>{focus === 'fitboxing' ? `Empezar la clase de ${minutes} minutos` : `Empezar ${minutes} minutos`}</Btn>
       </section>
-      <section className="panel free">
+      {!own && <section className="panel free">
         <h2>Práctica libre</h2>
-        {(['saco', 'pera', 'dianas'] as ExerciseId[]).map((e) => <Btn key={e} hint={EXERCISES[e].cue} onClick={() => launch({ mode: 'gym', kind: 'free', exercise: e })}>{EXERCISES[e].name}</Btn>)}
-      </section>
+        {(['saco', 'pera', 'dianas', 'conos', 'barra', 'reflejos'] as ExerciseId[]).map((e) => <Btn key={e} hint={EXERCISES[e].cue} onClick={() => launch({ mode: 'gym', kind: 'free', exercise: e })}>{EXERCISES[e].name}</Btn>)}
+      </section>}
       <nav className="row"><Btn onClick={home}>Volver</Btn></nav>
     </main>
   );

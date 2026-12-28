@@ -16,6 +16,7 @@ import { save } from '../../fitness/db';
 import { BodyAnimator } from '../../pose/simulator';
 import { useGameLoop, useMoves, type Session } from '../../tv/session';
 import { pop } from '../../tv/stage';
+import { CONE, type Order } from './orders';
 import type { ExerciseId } from './routine';
 import { FORM_TEXT, type GymSession } from './session';
 
@@ -25,7 +26,7 @@ export const COACH: Look = {
 };
 
 /** El entrenador hace el ejercicio a la vez que tú, en espejo. */
-export function driveCoach(a: BodyAnimator, ex: ExerciseId | 'descanso', t: number, step: { n: number }) {
+export function driveCoach(a: BodyAnimator, ex: ExerciseId | 'descanso', t: number, step: { n: number }, order: Order | null = null) {
   const g = a.target;
   Object.assign(g, { x: 0, lean: 0, crouch: 0.04, run: 0, twist: 0, armsUp: 0, armsOut: 0, bend: 0, guard: 'high' });
   const every = (secs: number, f: (i: number) => void) => {
@@ -47,11 +48,37 @@ export function driveCoach(a: BodyAnimator, ex: ExerciseId | 'descanso', t: numb
     case 'carrera': g.run = 0.9; g.guard = 'low'; break;
     case 'brazos': g.armsUp = wave(2); g.guard = 'none'; break;
     case 'esquivas': g.x = Math.sin((t / 3.4) * Math.PI * 2) * 0.4; g.lean = g.x * 0.7; g.crouch = 0.15; break;
+    case 'patadas': every(1.7, (i) => a.kick(i % 2 ? 'R' : 'L', i % 4 < 2 ? 'front' : 'round')); break;
+    case 'saltos': every(1.15, () => a.jack()); g.guard = 'none'; break;
+    case 'bajapega': {
+      const p = t % 3.4;
+      g.crouch = p < 1.8 ? 0.5 - 0.5 * Math.cos((p / 1.8) * Math.PI * 2) : 0.04;
+      every(0.425, (i) => { if (i % 8 === 5) a.punch('L', 'jab'); else if (i % 8 === 6) a.punch('R', 'cross'); });
+      break;
+    }
+    case 'barra': {
+      g.x = -Math.sin((t / 4.4) * Math.PI * 2) * 0.5;
+      g.crouch = 0.05 + 0.85 * Math.exp(-((g.x / 0.24) ** 2));
+      break;
+    }
+    // En espejo: tu derecha es su izquierda.
+    case 'conos': case 'reflejos':
+      if (!order) break;
+      g.x = -order.zone * 0.45;
+      g.crouch = order.low || order.kind === 'agachar' ? 0.9 : 0.06;
+      if (order.kind === 'brazos') { g.armsUp = 1; g.guard = 'none'; }
+      if (order.kind === 'golpe') every(0.6, (i) => a.punch(i % 2 ? 'R' : 'L', 'jab'));
+      break;
     case 'respirar': g.armsUp = wave(7); g.guard = 'none'; break;
     case 'estirar': g.lean = Math.sin((t / 9) * Math.PI * 2) * 0.55; g.armsUp = 0.9; g.guard = 'none'; break;
     default: g.guard = 'none'; g.crouch = 0.03 + wave(2.4) * 0.05;
   }
 }
+
+/** Lo que se mueve el personaje por cada paso tuyo: en los conos y la barra recorre más sala. */
+const STRIDE = 0.4, LANE = 0.85;
+const CONES = [-1, 0, 1] as const;
+const CONE_X = CONE * LANE;
 
 const OUTSIDE: [number, number, number] = [0, 0.7, 4];
 
@@ -113,8 +140,8 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
   const impact = useMemo(() => new Impact(), []);
   const coach = useMemo(() => new BodyAnimator(0.12), []);
   const step = useMemo(() => ({ n: -1, t: 0 }), []);
-  const refs = { bag: useRef<THREE.Group>(null), ball: useRef<THREE.Group>(null), pad: useRef<THREE.Group>(null), padMat: useRef<THREE.MeshLambertMaterial>(null), bagMesh: useRef<THREE.Group>(null) };
-  const station = useRef({ bag: 1, ball: 0 });
+  const refs = { bag: useRef<THREE.Group>(null), ball: useRef<THREE.Group>(null), pad: useRef<THREE.Group>(null), padMat: useRef<THREE.MeshLambertMaterial>(null), bagMesh: useRef<THREE.Group>(null), cones: useRef<THREE.Group>(null), ring: useRef<THREE.Group>(null), ringMat: useRef<THREE.MeshBasicMaterial>(null), bar: useRef<THREE.Group>(null), barMat: useRef<THREE.MeshLambertMaterial>(null) };
+  const station = useRef({ bag: 1, ball: 0, stride: STRIDE, cones: 0, bar: 0, flash: 0, bad: false, t: 0 });
 
   useEffect(() => {
     audio.play(gym.blocks[0].stage === 'calma' ? BACKGROUND.calm : BACKGROUND.gym);
@@ -131,7 +158,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
   });
 
   useGameLoop(session, (dt) => {
-    gym.update(dt);
+    gym.update(dt, input.body);
     for (const e of gym.drain()) {
       switch (e.e) {
         case 'block':
@@ -151,11 +178,28 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
           break;
         }
         case 'rep':
-          if (gym.exercise.station === 'suelo' && gym.exercise.unit === 'reps') {
+          if (gym.exercise.station === 'carril') {
+            station.current.flash = 1;
+            station.current.bad = false;
+            audio.fx('perfect');
+            pop(gym.streak > 0 && gym.streak % 5 === 0 ? `¡${gym.streak} seguidas!` : String(e.n), 'good', 500);
+          } else if (gym.exercise.unit === 'series' || (gym.exercise.station === 'suelo' && gym.exercise.unit === 'reps')) {
             audio.fx('rep');
             pop(String(e.n), 'good', 500);
           }
           break;
+        case 'order':
+          if (e.order.span !== Infinity) say(e.order.text, voice);
+          audio.fx('move');
+          break;
+        case 'late': audio.fx('miss'); pop('¡Tarde!', 'bad', 600); break;
+        case 'touch':
+          station.current.flash = 1;
+          station.current.bad = true;
+          audio.fx('block');
+          pop('¡Más abajo!', 'bad', 900);
+          break;
+        case 'goal': audio.fx('win', 0.5); pop('¡Objetivo cumplido!', 'great', 1500); break;
         case 'combo': audio.fx('perfect'); pop('¡Combinación!', 'great'); break;
         case 'beat': pop('¡A ritmo!', 'great', 380); break;
         case 'form': pop(FORM_TEXT[e.hint], 'bad', 2200); say(FORM_TEXT[e.hint], voice); break;
@@ -165,7 +209,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
       }
     }
     step.t += dt;
-    driveCoach(coach, gym.block.kind === 'rest' ? 'descanso' : gym.block.exercise, step.t, step);
+    driveCoach(coach, gym.block.kind === 'rest' ? 'descanso' : gym.block.exercise, step.t, step, gym.order);
   });
 
   useFrame(({ camera }, raw) => {
@@ -177,6 +221,27 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
     const k = 1 - Math.exp(-dt / 0.25);
     s.bag += ((place === 'saco' ? 1 : 0) - s.bag) * k;
     s.ball += ((place === 'pera' ? 1 : 0) - s.ball) * k;
+    const work = gym.block.exercise;
+    const near = gym.block.kind === 'work' ? 1 : 0.6; // en el descanso ya se ve lo que viene
+    s.stride += ((place === 'carril' ? LANE : STRIDE) - s.stride) * k;
+    s.cones += ((work === 'conos' ? near : 0) - s.cones) * k;
+    s.bar += ((work === 'barra' ? near : 0) - s.bar) * k;
+    s.flash = Math.max(0, s.flash - dt * 2.2);
+    s.t += dt;
+    refs.cones.current!.visible = s.cones > 0.02;
+    refs.cones.current!.scale.setScalar(Math.max(0.001, s.cones));
+    const ring = refs.ring.current!, order = gym.order;
+    ring.visible = work === 'conos' && !!order;
+    if (order) {
+      ring.position.x += (order.zone * CONE_X - ring.position.x) * (1 - Math.exp(-dt / 0.06));
+      ring.children[1].position.y = (order.low ? 0.62 : 1) + Math.sin(s.t * 7) * 0.05;
+      refs.ringMat.current!.color.set(order.low ? '#1f5fd6' : '#ffc531');
+    }
+    const bar = refs.bar.current!;
+    bar.visible = s.bar > 0.02;
+    bar.position.y = (s.bar - 1) * 1.6;
+    bar.rotation.z = s.bad ? Math.sin(s.t * 40) * 0.05 * s.flash : 0;
+    refs.barMat.current!.color.set(s.flash > 0.05 ? (s.bad ? '#e5383b' : '#3ecf9b') : '#ffc531');
     // El equipo que no toca se aparta a la derecha de la sala.
     refs.bag.current!.position.set((1 - s.bag) * 2.7, 3.1, -0.78 - (1 - s.bag) * 1.6);
     refs.bag.current!.rotation.set(-bag.ax, 0, bag.az);
@@ -205,7 +270,7 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
       <Sun position={[3, 6, 4]} intensity={1.65} area={4} />
       <Room />
       <Avatar look={profile.look} rotation={Math.PI} position={[0, 0.02, 0.35]} shadow
-        onFrame={(rig) => { rig.group.position.x = -input.body.x * 0.4; }} />
+        onFrame={(rig) => { rig.group.position.x = -input.body.x * station.current.stride; }} />
       <Avatar look={COACH} animator={coach} rotation={0.35} position={[-1.75, 0.02, -1.35]} shadow
         onFrame={(rig) => { rig.group.position.x = -coach.state.x; }} />
       <group ref={refs.bag}>
@@ -220,6 +285,25 @@ export function GymScene({ gym, session, onOver }: { gym: GymSession; session: S
       <group ref={refs.ball}>
         <mesh position-y={0.05}><cylinderGeometry args={[0.36, 0.36, 0.06, 24]} /><meshLambertMaterial color="#5b4636" /></mesh>
         <mesh position-y={-0.27} scale={[1, 1.3, 1]} castShadow><sphereGeometry args={[0.14, 18, 14]} /><meshPhongMaterial color="#e5383b" shininess={60} /></mesh>
+      </group>
+      <group ref={refs.cones} visible={false} position={[0, 0.03, -0.35]}>
+        {CONES.map((z) => (
+          <group key={z} position-x={z * CONE_X}>
+            <mesh position-y={0.16} castShadow><coneGeometry args={[0.11, 0.32, 20]} /><meshLambertMaterial color="#ff7a2f" /></mesh>
+            <mesh position-y={0.15}><cylinderGeometry args={[0.052, 0.078, 0.08, 20]} /><meshLambertMaterial color="#ffffff" /></mesh>
+            <mesh position-y={0.012}><boxGeometry args={[0.27, 0.024, 0.27]} /><meshLambertMaterial color="#e5602a" /></mesh>
+          </group>
+        ))}
+      </group>
+      <group ref={refs.ring} visible={false} position={[0, 0.045, 0.35]}>
+        <mesh rotation-x={-Math.PI / 2}><ringGeometry args={[0.27, 0.37, 36]} /><meshBasicMaterial ref={refs.ringMat} /></mesh>
+        <mesh position-z={-0.7} rotation-x={Math.PI}><coneGeometry args={[0.1, 0.2, 4]} /><meshBasicMaterial color="#e5383b" /></mesh>
+      </group>
+      <group ref={refs.bar} visible={false}>
+        {[-0.75, 1.15].map((z) => (
+          <mesh key={z} position={[0, 0.68, z]} castShadow><cylinderGeometry args={[0.025, 0.03, 1.36, 12]} /><meshLambertMaterial color="#ffffff" /></mesh>
+        ))}
+        <mesh position={[0, 1.36, 0.2]} rotation-x={Math.PI / 2} castShadow><cylinderGeometry args={[0.045, 0.045, 2, 16]} /><meshLambertMaterial ref={refs.barMat} color="#ffc531" /></mesh>
       </group>
       <group ref={refs.pad} visible={false}>
         <mesh rotation-x={Math.PI / 2}><cylinderGeometry args={[0.22, 0.22, 0.08, 28]} /><meshLambertMaterial ref={refs.padMat} /></mesh>

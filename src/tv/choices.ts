@@ -2,7 +2,7 @@ import { SONGS } from '../audio/songs';
 import { save, updateSettings } from '../fitness/db';
 import { WORLDS } from '../modes/adventure/worlds';
 import { CHAMPIONSHIPS, opponent, OPPONENTS } from '../modes/boxing/opponents';
-import type { Focus } from '../modes/gym/routine';
+import type { ExerciseId, Focus } from '../modes/gym/routine';
 import { LEVELS, type Level } from '../modes/rhythm/chart';
 import type { CatalogMode, CatalogOption } from '../net/protocol';
 import type { SwordStyle } from '../modes/sword/blade';
@@ -51,7 +51,8 @@ export function catalog(): CatalogMode[] {
     { id: 'gym', name: 'Gimnasio', text: MODE_TEXT.gym, items: [
       ...[5, 10, 15, 20, 30].map((m) => ({ id: String(m), name: `Rutina de ${m} minutos` })),
       { id: 'saco', name: 'Saco libre' }, { id: 'pera', name: 'Pera' }, { id: 'dianas', name: 'Dianas' },
-    ], options: [option('focus', 'Tipo de rutina', 'mixto', [['mixto', 'Completo'], ['boxeo', 'Boxeo'], ['cardio', 'Cardio'], ['piernas', 'Piernas'], ['fitboxing', 'Clase de fitboxing']])] },
+      { id: 'conos', name: 'De cono en cono' }, { id: 'barra', name: 'Bajo la barra' }, { id: 'reflejos', name: 'Reflejos' },
+    ], options: [option('focus', 'Tipo de rutina', 'mixto', [['mixto', 'Completo'], ['boxeo', 'Boxeo'], ['cardio', 'Cardio'], ['piernas', 'Piernas'], ['agilidad', 'Agilidad'], ['fitboxing', 'Clase de fitboxing']])] },
     { id: 'sword', name: 'Fruta al vuelo', text: MODE_TEXT.sword, items: STAGES.map((st, i) => {
       const open = stageOpen(p.stars, i);
       return { id: st.id, name: st.name, note: open ? st.text : `Supera ${STAGES[i - 1].name}`, off: !open, stars: open ? p.stars[swordKey(st.id)] ?? 0 : undefined, record: p.songs[`espada:${st.id}`] };
@@ -79,7 +80,7 @@ export function specFor(mode: string, item: string, opts: Record<string, string>
       return next ? { mode: 'boxing', foe: next.f, championship: next.c.id, rounds: next.c.rounds, difficulty: 1 } : { mode: 'boxing', foe: item, rounds: Number(opt('rounds')), difficulty: Number(opt('difficulty')) };
     }
     case 'rhythm': return { mode: 'rhythm', song: item, level: opt('level') as Level, speed: Number(opt('speed')) };
-    case 'gym': return Number(item) ? { mode: 'gym', kind: 'routine', minutes: Number(item), focus: opt('focus') as Focus } : { mode: 'gym', kind: 'free', exercise: item as 'saco' | 'pera' | 'dianas' };
+    case 'gym': return Number(item) ? { mode: 'gym', kind: 'routine', minutes: Number(item), focus: opt('focus') as Focus } : { mode: 'gym', kind: 'free', exercise: item as ExerciseId };
     case 'adventure': return { mode: 'adventure', world: item };
     case 'sword': return { mode: 'sword', stage: item, style: opt('style') as SwordStyle };
   }
