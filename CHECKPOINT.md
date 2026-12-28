@@ -42,12 +42,12 @@
 
   - Si se suelta el cable, la app sigue por WiFi (`cablePc` en `MainActivity`). Falta confirmarlo con un móvil de verdad.
 
-- **1.0.5** (10005, enviada a revisión el 28-12-2026 al 100 %): gimnasio.
+- **1.0.5** (10005, publicada el 28-12-2026): gimnasio.
   - Ejercicios nuevos en `src/modes/gym/`: conos, bajo la barra, reflejos (`orders.ts`), baja y pega, saltos y patadas. Rutina «Agilidad».
   - Cada rutina empieza por un ejercicio distinto, celebra el objetivo cumplido y, si la cámara no ve las piernas, cambia lo que no se puede contar (`withoutLegs`).
   - Falta probarlo con la cámara de verdad: umbrales en `CONE` y `LOW`.
 
-- **1.1.0** (10100): Fruta al vuelo más arcade.
+- **1.1.0** (10100, enviada a revisión el 28-12-2026 al 100 %): Fruta al vuelo más arcade.
   - Solo corta un tajo rápido y con dirección: la punta avanza 42 cm en 0,15 s casi en línea recta (`SLASH_REACH`, `KEEP_SPEED` en `blade.ts`). No cuentan el temblor, los pasos ni la mano quieta.
   - La fruta entra por ocho sitios (abajo, esquinas, lados y arriba) y en oleadas: abanico, cruce, lluvia, ráfaga y rodeo (`run.ts`).
   - Fruta casi el doble de grande en pantalla y un 30 % más de vuelo (`SIZE`, `FLOAT`). Cortar varias de un tajo, o la dorada, da cámara lenta, acercamiento y destello (`SLOW` en `SwordScene.tsx`).
