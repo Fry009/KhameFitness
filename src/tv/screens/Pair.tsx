@@ -8,7 +8,7 @@ import { canUseWebcam, startWebcam } from '../connection';
 import { useMenuScene } from '../MenuScene';
 import { Btn, useMenu } from '../nav';
 
-interface Info { phoneUrls: string[]; pair?: string; bluetooth?: string; direct?: boolean }
+interface Info { phoneUrls: string[]; pair?: string; open?: string; bluetooth?: string; direct?: boolean }
 
 export function Pair() {
   const { room, link, phone } = useStore(app, (s) => s);
@@ -30,7 +30,13 @@ export function Pair() {
     void load();
     return () => { live = false; };
   }, [link]);
-  const url = info && room ? (info.pair ?? `${info.phoneUrls[0]}/movil?sala=${room}`) : '';
+  // El router puede dar otra dirección al PC con esta pantalla abierta: el QR se pone al día solo.
+  useEffect(() => {
+    if (!info?.open) return;
+    const id = window.setInterval(() => fetch('/api/info').then((r) => r.json()).then((i: Info) => setInfo((old) => (old && old.open === i.open && old.bluetooth === i.bluetooth ? old : { ...i, direct: old?.direct })), () => {}), 5000);
+    return () => clearInterval(id);
+  }, [!!info?.open]);
+  const url = info && room ? (info.pair ?? `${info.open ?? `${info.phoneUrls[0]}/movil`}?sala=${room}${info.open && info.bluetooth ? `&bt=${encodeURIComponent(info.bluetooth)}` : ''}`) : '';
   useEffect(() => {
     if (url) void QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' }).then(setQr);
   }, [url]);
@@ -55,13 +61,13 @@ export function Pair() {
         <div>
           <h2>{phone ? 'Móvil conectado' : 'Conecta tu móvil'}</h2>
           <ol>
-            <li>Conecta el móvil a la misma WiFi que esta pantalla.</li>
-            <li>{info?.pair ? 'Abre la app KhameBox Móvil. Si no encuentra la TV, escanea este código.' : 'Escanea el código con la cámara del móvil.'}</li>
+            <li>Conecta el móvil a la misma WiFi que esta pantalla{info?.bluetooth ? ', o ten el Bluetooth encendido' : ''}.</li>
+            <li>{info?.pair ? 'Abre la app KhameBox Móvil. Si no encuentra la TV, escanea este código.' : info?.open ? 'Abre la app KhameBox y pulsa «Escanear QR». También vale la cámara del móvil.' : 'Escanea el código con la cámara del móvil.'}</li>
             <li>Apóyalo debajo de la pantalla, en vertical u horizontal.</li>
           </ol>
           {info?.pair
             ? <p className="fine">{info.bluetooth ? `¿Sin WiFi? Empareja el móvil por Bluetooth con «${info.bluetooth}» y elígela en la app.` : ''}</p>
-            : <p className="fine">Código <b className="code">{room || '·····'}</b> en {info?.phoneUrls[0]?.replace('https://', '') ?? '…'}/movil. El móvil avisará de que el certificado es casero: acepta para continuar. Con la app KhameBox Móvil no hace falta: elige este PC en la lista{info?.bluetooth ? `, o «${info.bluetooth}» por Bluetooth` : ''}.</p>}
+            : <p className="fine">Código <b className="code">{room || '·····'}</b> en {info?.phoneUrls[0] ?? '…'}/movil para jugar sin la app: el navegador avisará del certificado, acepta para continuar.{info?.bluetooth ? ` Sin WiFi, elige «${info.bluetooth}» por Bluetooth en la app.` : ''}</p>}
           {link !== 'open' && <p className="alert">Sin conexión con el servidor. Reintentando…</p>}
         </div>
       </section>}

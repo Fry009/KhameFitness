@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { seeded, SONGS } from '../src/audio/songs';
+import { BACKGROUND, parseTheme, seeded, SONGS } from '../src/audio/songs';
 import { defaultProfile, applyWorkout, goalProgress, levelOf, streak, xpForLevel } from '../src/fitness/progress';
 import { FitnessTracker } from '../src/fitness/tracker';
 import { AdventureRun, bossSafe, enemySafe, gearOf } from '../src/modes/adventure/run';
@@ -418,5 +418,16 @@ describe('clase de fitboxing', () => {
       for (const c of [...s.combo]) s.move({ k: 'punch', hand: c.hand, type: c.type, speed: 4, reach: 1, up: 0, power: 0.6 }, neutralBody());
     }
     expect(Math.max(...lengths)).toBeLessThanOrEqual(3);
+  });
+});
+
+describe('música', () => {
+  it('cada tema escrito tiene compases completos y encaja con sus acordes', () => {
+    for (const song of [...SONGS, ...Object.values(BACKGROUND)]) {
+      if (!song.theme) continue;
+      expect(song.theme.length % song.chords.length).toBe(0);
+      for (const bar of song.theme) expect(bar.split(' ')).toHaveLength(16);
+      for (const bar of parseTheme(song.theme)) for (const n of bar) if (n) expect(Number.isFinite(n.d)).toBe(true);
+    }
   });
 });

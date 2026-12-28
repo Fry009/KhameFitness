@@ -4,7 +4,7 @@
 
 - **Google Play** (`com.khamesoul.khamefitness`, ficha en `store/ficha.md`):
   - 1.0.0, 1.0.1 y 1.0.2 publicadas en producción (178 países).
-  - **1.0.3 (10003) enviada a revisión** el 27-12-2026, lanzamiento al 100 %. Notas solo en `es-ES`.
+  - **1.0.3 (10003) enviada a revisión** el 27-12-2026, lanzamiento al 100 %. Notas solo en `es-ES`. Ya publicada.
   - La 1.0.3 también está instalada en el Poco X3 Pro.
 - **Git**: `main` en github.com/Fry009/KhameFitness. Última versión: «KhameBox 1.0.3».
 
@@ -35,6 +35,13 @@
   - **Menús con el mando**: el botón enfocado se ve claro y abajo sale qué hace (`src/tv/FocusHint.tsx`). El móvil muestra lo seleccionado en la tele (mensaje `focus`).
   - **Móvil**: la vista de la cámara muestra el fotograma entero (`object-fit: contain`). Tiene «Seguir» en la pausa y el menú vuelve a abrirse al salir de una partida.
 
+- **1.0.4** (10004, enviada a revisión el 28-12-2026 al 100 %; el código aún sin commit):
+  - **Emparejar con QR**: «Escanear QR» en la app. El QR lleva la IP y el nombre Bluetooth: si no hay WiFi, pasa a Bluetooth. Con la cámara del móvil abre `/abrir`, que lanza la app.
+  - El servidor del PC sigue los cambios de IP (antes el QR se quedaba con la vieja).
+  - **Música deportiva** en menú, gimnasio, combate, aventura y fruta, y dos canciones de ritmo nuevas (estilo `sport` en `songs.ts`). Efectos rehechos en `audio.ts`.
+
+  - Si se suelta el cable, la app sigue por WiFi (`cablePc` en `MainActivity`). Falta confirmarlo con un móvil de verdad.
+
 ## Pendiente
 
 - **Probar Fruta al vuelo y las ayudas del menú con la cámara de verdad.** Ajustar si hace falta:
@@ -56,5 +63,5 @@
   1. «Crear nueva versión» en el canal de producción.
   2. Subir el `.aab`, escribir las notas y pulsar «Siguiente».
   3. «Guardar» y, en Resumen de publicación, «Enviar cambios a revisión».
-- Móvil de pruebas: Poco X3 Pro `33e6dfb4`. MIUI pide aceptar en pantalla cada instalación.
+- Móvil de pruebas: Poco X3 Pro `33e6dfb4`. MIUI pide aceptar en pantalla cada instalación. Si la cancela sola (`INSTALL_FAILED_USER_RESTRICTED`): `adb push` a `/data/local/tmp` y `adb shell pm install -r`.
 - `tests/_replay.test.ts` es un banco de pruebas local con grabaciones: no va a git.

@@ -15,12 +15,14 @@ interface Bridge {
   playHere(): void;
   /** Pide permiso de Bluetooth y lista los emparejados. */
   enableBluetooth(): void;
+  /** Abre los ajustes de Bluetooth para emparejar. Falta en versiones antiguas. */
+  bluetoothSettings?(): void;
 }
 export interface NativeDevices {
   wifi: { name: string; host: string; port: number }[];
   bluetooth: { name: string; address: string }[];
   /** Enlace de emparejamiento leído del QR, si la app se abrió con él. */
-  scanned: { host: string; port: number } | null;
+  scanned: { host: string; port: number; bt?: string } | null;
 }
 export const native = (window as unknown as { KhameNative?: Bridge }).KhameNative ?? null;
 /** Dirección que hay que abrir en la tele, o null si el móvil no está en una WiFi. */

@@ -40,7 +40,7 @@ public final class MainActivity extends GameActivity {
 
     private String info() {
         String ip = lanAddress();
-        String pair = "khamebox://tv?h=" + ip + "&p=" + server.port();
+        String pair = "khamebox://tv?h=" + ip + "&p=" + server.port() + (bluetoothName == null ? "" : "&bt=" + android.net.Uri.encode(bluetoothName));
         return "{\"phoneUrls\":[],\"pair\":" + Radio.json(pair) + ",\"bluetooth\":" + Radio.json(bluetoothName) + "}";
     }
 

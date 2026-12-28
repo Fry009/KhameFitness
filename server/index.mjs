@@ -9,6 +9,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, statSync, writeF
 import { fileURLToPath } from 'node:url';
 import selfsigned from 'selfsigned';
 import { announceWifi, listenBluetooth, watchCable } from './links.mjs';
+import { openPage } from './open.mjs';
 import { createRelay } from './relay.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -43,7 +44,7 @@ function lanAddresses() {
   const all = Object.entries(nets)
     .filter(([name]) => !/^(docker|br-|veth|virbr|vmnet|tun|tap)/.test(name))
     .flatMap(([, list]) => list ?? [])
-    .filter((n) => n.family === 'IPv4' && !n.internal)
+    .filter((n) => n.family === 'IPv4' && !n.internal && !n.address.startsWith('169.254.')) // esas son de tarjetas sin red
     .map((n) => n.address);
   const rank = (ip) => (ip.startsWith('192.168.') ? 0 : ip.startsWith('10.') ? 1 : 2);
   return all.sort((a, b) => rank(a) - rank(b));
@@ -96,6 +97,10 @@ function resolveInside(base, rel) {
 
 let vite = null;
 let info = {};
+/** Direcciones de este PC ahora mismo: el router puede cambiarlas con el servidor en marcha. */
+let ips = [];
+const readIps = () => (process.env.KB_HOST ? [process.env.KB_HOST] : lanAddresses());
+const certIps = () => ips.filter((ip) => /^\d+(\.\d+){3}$/.test(ip));
 
 function handler(req, res) {
   let pathname;
@@ -105,7 +110,19 @@ function handler(req, res) {
     res.writeHead(400).end();
     return;
   }
+  // IP del móvil con el puerto del PC: llega por el puente del cable y moriría al soltarlo. Se lleva a la dirección buena.
+  const host = (req.headers.host ?? '').split(':')[0];
+  if (pathname === '/' && info.open && !req.socket.encrypted && /^\d+(\.\d+){3}$/.test(host) && !host.startsWith('127.') && !ips.includes(host) && /127\.0\.0\.1$/.test(req.socket.remoteAddress ?? '')) {
+    res.writeHead(302, { Location: new URL('/', info.open).href, 'Cache-Control': 'no-store' }).end();
+    return;
+  }
+  if (pathname === '/abrir' && info.open) {
+    res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-store' });
+    res.end(openPage(new URL(req.url, info.open), info.phoneUrls[0]));
+    return;
+  }
   if (pathname === '/api/info') {
+    refreshIps();
     res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
     res.end(JSON.stringify(info));
     return;
@@ -132,16 +149,34 @@ if (!DEV && !existsSync(path.join(DIST, 'index.html'))) {
   process.exit(1);
 }
 
-const ips = process.env.KB_HOST ? [process.env.KB_HOST] : lanAddresses();
-const certIps = ips.filter((ip) => /^\d+(\.\d+){3}$/.test(ip));
-const httpServer = http.createServer(handler);
-const httpsServer = https.createServer(await certificate(certIps), handler);
-
 // PUBLIC_URL: para despliegues detrás de un dominio con HTTPS propio.
-const phoneUrls = process.env.PUBLIC_URL
-  ? [process.env.PUBLIC_URL.replace(/\/$/, '')]
-  : (ips.length ? ips : ['localhost']).map((ip) => `https://${ip}:${HTTPS_PORT}`);
-info = { phoneUrls };
+const atHome = !process.env.PUBLIC_URL;
+function setAddresses() {
+  info.phoneUrls = atHome
+    ? (ips.length ? ips : ['localhost']).map((ip) => `https://${ip}:${HTTPS_PORT}`)
+    : [process.env.PUBLIC_URL.replace(/\/$/, '')];
+  // Lo que lleva el QR: una página sin avisos de certificado que abre la app.
+  info.open = atHome && ips.length ? `http://${ips[0]}:${HTTP_PORT}/abrir` : undefined;
+}
+ips = readIps();
+setAddresses();
+const httpServer = http.createServer(handler);
+const httpsServer = https.createServer(await certificate(certIps()), handler);
+let stopWifi = () => {};
+
+/** Si ha cambiado la dirección del PC, el QR, el certificado y el anuncio en la WiFi la siguen. */
+function refreshIps() {
+  const now = readIps();
+  if (!atHome || now.join() === ips.join()) return;
+  const moved = now[0] !== ips[0];
+  ips = now;
+  setAddresses();
+  certificate(certIps()).then((c) => httpsServer.setSecureContext(c), (e) => console.error(e));
+  if (!moved || !ips.length) return;
+  console.log(`  La dirección del PC ha cambiado: http://${ips[0]}:${HTTP_PORT}`);
+  void stopWifi();
+  stopWifi = announceWifi(HTTP_PORT, certIps()[0]);
+}
 
 if (DEV) {
   const { createServer } = await import('vite');
@@ -152,7 +187,6 @@ if (DEV) {
   });
 }
 
-const atHome = !process.env.PUBLIC_URL;
 createRelay([httpServer, httpsServer], { exclusive: !DEV, local: atHome });
 
 for (const [server, port] of [[httpServer, HTTP_PORT], [httpsServer, HTTPS_PORT]]) {
@@ -165,13 +199,15 @@ for (const [server, port] of [[httpServer, HTTP_PORT], [httpsServer, HTTPS_PORT]
 
 console.log('\n  KhameBox Fitness — Tu cuerpo es el mando. Tu salón es el gimnasio.\n');
 for (const ip of ips.length ? ips : ['localhost']) console.log(`  Televisión:  http://${ip}:${HTTP_PORT}`);
-for (const url of phoneUrls) console.log(`  Móvil:       ${url}/movil  (o escanea el QR de la TV)`);
+for (const url of info.phoneUrls) console.log(`  Móvil:       ${url}/movil  (o escanea el QR de la TV)`);
 if (!ips.length) console.log('\n  No se pudo detectar la IP local. Indícala con KB_HOST=192.168.x.x');
 console.log('');
 
 if (atHome) {
+  stopWifi = announceWifi(HTTP_PORT, certIps()[0]);
+  setInterval(refreshIps, 5000).unref();
   const stops = [
-    announceWifi(HTTP_PORT, certIps[0]),
+    () => stopWifi(),
     watchCable(HTTP_PORT),
     listenBluetooth(HTTP_PORT, (name) => {
       info.bluetooth = name ?? undefined;

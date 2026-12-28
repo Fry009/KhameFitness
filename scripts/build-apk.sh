@@ -45,6 +45,13 @@ build() { # carpeta, nombre del APK
   if [ "$app" = movil ]; then
     fine_model "$out/assets"
     extra=(-A "$out/assets")
+    # TEST=1: copia de pruebas que convive con la de Play (otro paquete y otro nombre).
+    if [ -n "${TEST:-}" ]; then
+      mkdir -p "$out/testres/values"
+      echo '<resources><string name="app_name">KhameBox TEST</string></resources>' > "$out/testres/values/strings.xml"
+      aapt2 compile --dir "$out/testres" -o "$out/test.zip"
+      extra+=(--rename-manifest-package com.khamesoul.khamefitness.test -R "$out/test.zip")
+    fi
   fi
   aapt2 link ${DEBUG:+--debug-mode} -o "$out/base.apk" -I "$ANDROID_JAR" --manifest "android/$app/AndroidManifest.xml" \
     --min-sdk-version 26 --target-sdk-version 36 --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
@@ -143,6 +150,6 @@ PY
   echo "apk/KhameFitness.aab ($(du -h apk/KhameFitness.aab | cut -f1))"
 }
 build tv KhameBox-TV
-build movil KhameBox-Movil
+build movil KhameBox-Movil${TEST:+-TEST}
 [ -z "${AAB:-}" ] || bundle
 rm -rf "$BUILD"

@@ -7,12 +7,16 @@ import { BodyAnimator } from '../pose/simulator';
 import type { Move, PoseFrame } from '../pose/types';
 import { CAL_TEXT, Silhouette } from '../ui/framing';
 import { Chooser } from './Chooser';
+import type { QrTarget } from './qr';
+import { QrScan } from './QrScan';
 import { loadDetector } from './detector';
 import { Tracker, type TrackerState } from './tracker';
 import { frontWideZoom, wideZoom, type Facing } from './wide';
 import './phone.css';
 
 const params = new URLSearchParams(location.search);
+/** Puerto HTTP del servidor del PC (Radio.PC_PORT en Android). */
+const PC_PORT = 8080;
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 const MOVE_TEXT = { jab: 'Jab', cross: 'Directo', hook: 'Gancho', uppercut: 'Uppercut' };
 const describe = (m: Move) => {
@@ -90,6 +94,15 @@ function Frame({ children, status, cast, menu }: { children: ReactNode; status?:
 
 function CodeEntry({ onCode }: { onCode: (c: string) => void }) {
   const [code, setCode] = useState('');
+  const [scan, setScan] = useState(false);
+  const [note, setNote] = useState('');
+  const found = (t: QrTarget) => {
+    setScan(false);
+    if (t.kind === 'tv') return setNote('Ese código es para la app KhameBox Móvil. Instálala desde Google Play y escanéalo con ella.');
+    if (t.host === location.hostname) onCode(t.room);
+    else location.assign(t.url);
+  };
+  if (scan) return <QrScan onFound={found} onClose={() => setScan(false)} />;
   return (
     <Frame>
       <form className="ph-card" onSubmit={(e) => { e.preventDefault(); if (code.length === 5) onCode(code); }}>
@@ -98,6 +111,8 @@ function CodeEntry({ onCode }: { onCode: (c: string) => void }) {
         <label htmlFor="code">Código de la TV</label>
         <input id="code" autoCapitalize="characters" autoComplete="off" maxLength={5} value={code} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} />
         <button className="ph-main" disabled={code.length !== 5}>Conectar</button>
+        <button type="button" className="ph-plain" onClick={() => { setNote(''); setScan(true); }}>Escanear el código QR</button>
+        {note && <p role="alert"><b>{note}</b></p>}
         <AllInOne />
       </form>
     </Frame>
@@ -117,21 +132,65 @@ function NativeConnect() {
   const [noWifi, setNoWifi] = useState(false);
   /** Se ha pedido otra pantalla: ya no se vuelve solo a la de la tele. */
   const [other, setOther] = useState(false);
+  const [scan, setScan] = useState(false);
+  /** Cambia al conectar con otra pantalla: así el mando empieza de cero. */
+  const [gen, setGen] = useState(0);
+  /** Con el QR del PC se entra en esa pantalla y no en la última abierta. */
+  const [room, setRoom] = useState('LOCAL');
+  /** Nombre Bluetooth que venía en el QR: el plan B si no se llega por WiFi. */
+  const [bt, setBt] = useState<string>();
+  /** Pantalla que falta por emparejar: en cuanto aparezca en la lista, se conecta sola. */
+  const [pairing, setPairing] = useState<string | null>(null);
   const tried = useRef(false);
   useEffect(() => {
     if (on) return;
     const id = window.setInterval(() => setList(nativeDevices()), 700);
     return () => clearInterval(id);
   }, [on]);
-  const wifi = (host: string, port: number) => {
+  const wifi = (host: string, port: number, code = 'LOCAL', name?: string) => {
     native!.connectWifi(host, port);
+    setRoom(code);
+    setBt(name);
+    setPairing(null);
+    setUrl(null);
+    setGen((g) => g + 1);
     setOn(true);
+  };
+  const bluetooth = (address: string) => {
+    native!.connectBluetooth(address);
+    setUrl(null);
+    setRoom('LOCAL');
+    setBt(undefined);
+    setPairing(null);
+    setGen((g) => g + 1);
+    setOn(true);
+  };
+  /** No se llega por WiFi: se prueba por Bluetooth, y si no está emparejado se explica cómo. */
+  const noReach = () => {
+    if (!bt) return;
+    native!.enableBluetooth();
+    setPairing(bt);
+    setOther(true);
+    setOn(false);
+    setList(nativeDevices());
+  };
+  useEffect(() => {
+    const d = !on && pairing && list.bluetooth.find((x) => x.name === pairing);
+    if (d) bluetooth(d.address);
+  }, [on, pairing, list]);
+  /** QR de la app de la tele (con su puerto) o de la página del PC (puerto del PC, o el que anuncie en la WiFi). */
+  const scanned = (t: QrTarget) => {
+    setScan(false);
+    setOther(true);
+    if (t.kind === 'tv') return wifi(t.host, t.port, 'LOCAL', t.bt);
+    const seen = nativeDevices().wifi.find((d) => d.host === t.host);
+    wifi(t.host, t.port ?? seen?.port ?? PC_PORT, t.room, t.bt);
   };
   useEffect(() => {
     if (tried.current) return;
     if (list.scanned) {
       tried.current = true;
-      wifi(list.scanned.host, list.scanned.port);
+      wifi(list.scanned.host, list.scanned.port, 'LOCAL', list.scanned.bt);
     }
   }, [list]);
   const share = () => {
@@ -139,6 +198,7 @@ function NativeConnect() {
     setNoWifi(!at);
     if (!at) return;
     setUrl(at);
+    setRoom('LOCAL');
     setOn(true);
   };
   // El juego se comparte nada más abrir la app: la dirección de la tele funciona sin pulsar nada.
@@ -148,11 +208,20 @@ function NativeConnect() {
     const id = window.setInterval(share, 2500);
     return () => clearInterval(id);
   }, [on, other, list.scanned]);
-  if (on) return <Controller room="LOCAL" share={url} onLeave={() => { setOther(true); setOn(false); setUrl(null); }} />;
+  if (scan) return <QrScan onFound={scanned} onClose={() => setScan(false)} />;
+  if (on) return <Controller key={gen} room={room} share={url} onScan={() => setScan(true)} onStuck={bt ? noReach : undefined} onLeave={() => { setOther(true); setOn(false); setUrl(null); }} />;
   return (
     <Frame>
       <section className="ph-card">
+        {pairing && (
+          <>
+            <h1>Conecta por Bluetooth</h1>
+            <p role="status">No llego a la pantalla por WiFi. Empareja este móvil con <b>«{pairing}»</b> y se conectará solo.</p>
+            {native?.bluetoothSettings && <button className="ph-main" onClick={() => native!.bluetoothSettings!()}>Abrir Bluetooth</button>}
+          </>
+        )}
         <AllInOne />
+        <button className="ph-main" onClick={() => setScan(true)}>Escanear QR</button>
         {native?.shareTv && (
           <>
             <h1>Juega en cualquier tele</h1>
@@ -171,7 +240,7 @@ function NativeConnect() {
         {showBt && (
           <div className="ph-list">
             <p>Empareja antes el móvil con la TV o el PC en los ajustes de Bluetooth. Después elígela aquí:</p>
-            {list.bluetooth.map((d) => <button key={d.address} className="ph-main" onClick={() => { native!.connectBluetooth(d.address); setOn(true); }}>{d.name}<small>Bluetooth</small></button>)}
+            {list.bluetooth.map((d) => <button key={d.address} className="ph-main" onClick={() => bluetooth(d.address)}>{d.name}<small>Bluetooth</small></button>)}
             {!list.bluetooth.length && <p className="ph-wait">No hay dispositivos emparejados.</p>}
           </div>
         )}
@@ -187,7 +256,7 @@ const LG_TEXT: Record<string, string> = {
   error: 'La tele no ha respondido. Escribe la dirección en su navegador.',
 };
 /** Pasos para abrir el juego en la tele, mientras no se ha conectado. */
-function ShareCard({ url, onLeave }: { url: string; onLeave: () => void }) {
+function ShareCard({ url, onLeave, onScan }: { url: string; onLeave: () => void; onScan?: () => void }) {
   const [lg, setLg] = useState('idle');
   useEffect(() => {
     const id = window.setInterval(() => setLg(native?.lgState?.() ?? 'idle'), 500);
@@ -196,7 +265,14 @@ function ShareCard({ url, onLeave }: { url: string; onLeave: () => void }) {
   const busy = lg === 'searching' || lg === 'accept';
   return (
     <section className="ph-card">
-      <h1>Juega en la tele</h1>
+      {onScan && (
+        <>
+          <h1>¿Ves un código QR?</h1>
+          <p>Abre KhameBox en el PC o en la tele y escanéalo. Este móvil será la cámara y el mando.</p>
+          <button className="ph-main" onClick={onScan}>Escanear QR</button>
+        </>
+      )}
+      <h1>Tele sin la app</h1>
       <p>Enciéndela, en la misma WiFi que el móvil.</p>
       {native?.openLg && <button className="ph-main" disabled={busy} onClick={() => native!.openLg!()}>{busy ? 'Conectando…' : 'Abrir en mi tele LG'}</button>}
       {LG_TEXT[lg] && <p role="status"><b>{LG_TEXT[lg]}</b></p>}
@@ -208,10 +284,19 @@ function ShareCard({ url, onLeave }: { url: string; onLeave: () => void }) {
   );
 }
 
-function Controller({ room, share, onLeave }: { room: string; share?: string | null; onLeave: () => void }) {
+function Controller({ room, share, onLeave, onScan, onStuck }: { room: string; share?: string | null; onLeave: () => void; onScan?: () => void; onStuck?: () => void }) {
   const video = useRef<HTMLVideoElement>(null);
   const [link, setLink] = useState<LinkStatus>('connecting');
   const [peer, setPeer] = useState(false);
+  const reached = useRef(false);
+  if (link !== 'connecting') reached.current ||= link === 'open';
+  const stuck = useRef(onStuck);
+  stuck.current = onStuck;
+  // Recién escaneado y sin respuesta: se prueba el otro camino.
+  useEffect(() => {
+    const id = window.setTimeout(() => { if (!reached.current) stuck.current?.(); }, 7000);
+    return () => clearTimeout(id);
+  }, []);
   const [latency, setLatency] = useState<number | null>(null);
   const [title, setTitle] = useState('');
   /** Lo seleccionado ahora mismo en la tele. */
@@ -321,7 +406,7 @@ function Controller({ room, share, onLeave }: { room: string; share?: string | n
       </Frame>
     );
   }
-  if (share && !tv.seen) return <Frame status={status} cast={cast}><ShareCard url={share} onLeave={onLeave} /></Frame>;
+  if (share && !tv.seen) return <Frame status={status} cast={cast}><ShareCard url={share} onLeave={onLeave} onScan={onScan} /></Frame>;
   const paused = title === 'Pausa' || title === 'No te veo';
   const playing = title === 'Jugando' || paused;
   const menu = choosing && peer && modes.length > 0 && !playing;

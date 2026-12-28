@@ -1,4 +1,4 @@
-import { BARS_PER_SECTION, degree, midiHz, seeded, songSeconds, type Song } from './songs';
+import { BARS_PER_SECTION, degree, midiHz, parseTheme, seeded, songSeconds, type Song } from './songs';
 
 const LOOKAHEAD = 0.18;
 
@@ -47,7 +47,11 @@ class AudioEngine {
   private timer = 0;
   /** Melodía por compases: una frase que se repite y varía, no notas sueltas al azar. */
   private lead: number[][] = [];
+  private theme: ReturnType<typeof parseTheme> = [];
   private groove = 0;
+  /** Aciertos perfectos seguidos: cada uno suena más agudo. */
+  private streak = 0;
+  private lastPerfect = -9;
   /** Reloj de respaldo cuando el navegador aún no deja sonar audio. */
   private wallStart = 0;
   private echoTimes: DelayNode[] = [];
@@ -149,7 +153,8 @@ class AudioEngine {
     this.startAt = this.ctx?.state === 'running' ? this.ctx.currentTime + delay : 0;
     const rand = seeded(song.seed);
     this.lead = melody(rand);
-    this.groove = song.style === 'house' || song.style === 'latin' ? 0.12 : song.style === 'synthwave' ? 0.06 : 0;
+    this.theme = parseTheme(song.theme ?? []);
+    this.groove = song.style === 'house' || song.style === 'latin' ? 0.12 : song.style === 'sport' ? 0.16 : song.style === 'synthwave' ? 0.06 : 0;
     const beat = 60 / song.bpm;
     for (const d of this.echoTimes) d.delayTime.value = Math.min(0.9, beat * 0.75);
     this.timer = window.setInterval(() => this.schedule(), 40);
@@ -208,6 +213,7 @@ class AudioEngine {
     const chord = song.chords[bar % song.chords.length];
     const len = this.stepLength();
     const { style, root } = song;
+    if (style === 'sport') return this.sportStep(song, bar, s, energy, chord, t);
     const m = this.music;
     const human = () => (Math.random() - 0.5) * 0.008;
 
@@ -248,6 +254,80 @@ class AudioEngine {
       const held = this.lead[bar % 4][s + 1] === -2 ? 3 : 1.4;
       this.leadNote(hz, t, len * held, energy > 2 ? 0.075 : 0.06);
     }
+  }
+
+  /** Sintonía deportiva: marimba y silbido, piano a contratiempo, bajo saltarín, palmas y metales. */
+  private sportStep(song: Song, bar: number, s: number, energy: number, chord: number, t: number) {
+    const m = this.music;
+    const len = this.stepLength();
+    const last = bar % BARS_PER_SECTION === BARS_PER_SECTION - 1;
+    const hz = (oct: number, d: number) => midiHz(degree(song.root + oct, d, song.major));
+    // Los acordes altos bajan una octava: así el piano no va dando saltos.
+    const low = chord > 3 ? chord - 7 : chord;
+
+    if (energy > 2 || (song.drive && energy > 0) ? s % 4 === 0 : energy > 0 ? s === 0 || s === 8 || (energy > 1 && s === 10) : s === 0) this.kick(t);
+    if (energy > 0 && (s === 4 || s === 12)) this.clap(t, energy > 1 ? 1 : 0.7);
+    if (energy > 1 && last && s >= 13) this.snare(t, 0.25 + (s - 13) * 0.15);
+    this.burst(m, t, 0.03, 9000, s % 4 === 2 ? 0.09 : 0.04, 'highpass', s % 2 ? 0.4 : -0.4);
+    if (energy > 0 && [3, 6, 11, 14].includes(s)) this.tone(m, s % 8 === 6 ? 330 : 247, t, 0.09, 0.09, 'sine', 0.001, undefined, s % 8 === 6 ? 290 : 215, 0.45);
+
+    const step = ({ 0: 0, 3: 0, 6: 7, 8: 4, 11: 4, 14: 7 } as Record<number, number>)[s];
+    if (step !== undefined && (energy > 0 || s === 0)) {
+      this.tone(m, hz(-12, low + step), t, len * 1.7, 0.3, 'triangle', 0.004, 700);
+      if (song.drive) this.tone(m, hz(-12, low + step), t, len * 1.3, 0.1, 'sawtooth', 0.004, 520);
+      this.tone(m, hz(-12, low + step), t, len * 1.5, 0.2, 'sine', 0.004);
+    }
+    if (s % 4 === 2 || (energy > 1 && s === 7)) for (const d of [0, 2, 4, 6]) this.keys(hz(12, low + d), t, len * 1.5, 0.045);
+    if (energy > 1 && s === 0) for (const d of [0, 2, 4]) this.pad(hz(12, low + d), t, len * 14, 0.016, 0.08, 1400);
+    // Arpegio de marimba por detrás cuando sube la intensidad.
+    if (energy > 2 && s % 2 === 0) this.marimba(hz(24, low + [0, 2, 4, 7, 4, 2, 4, 7][s / 2]), t, 0.035, 0.5);
+    // Golpe de metales al abrir sección y respuesta al cerrarla.
+    if (energy > 1 && ((bar % BARS_PER_SECTION === 0 && s === 0) || (last && (s === 10 || s === 12)))) for (const d of [0, 2, 4]) this.brass(hz(12, low + d), t, len * (s ? 1.2 : 2.5), 0.05);
+
+    const note = energy > 0 && this.theme.length ? this.theme[bar % this.theme.length][s] : null;
+    if (!note) return;
+    this.marimba(hz(24, note.d), t, 0.17, -0.15);
+    if (energy > 1) this.whistle(hz(24, note.d), t, len * (note.len + 0.5), 0.06);
+    if (energy > 2) this.marimba(hz(24, note.d - 2), t, 0.07, 0.3);
+  }
+
+  /** Lámina de madera: fundamental y un armónico alto que se apaga enseguida. */
+  private marimba(hz: number, t: number, gain: number, pan: number, out: AudioNode = this.music) {
+    this.tone(out, hz, t, 0.42, gain, 'sine', 0.002, undefined, undefined, pan, true);
+    this.tone(out, hz * 4, t, 0.09, gain * 0.3, 'sine', 0.001, undefined, undefined, pan);
+  }
+
+  private keys(hz: number, t: number, dur: number, gain: number) {
+    this.tone(this.music, hz, t, dur, gain, 'triangle', 0.003, 2600, undefined, -0.25, true);
+    this.tone(this.music, hz * 2, t, dur * 0.6, gain * 0.4, 'sine', 0.002, undefined, undefined, 0.25);
+  }
+
+  private brass(hz: number, t: number, dur: number, gain: number, out: AudioNode = this.music) {
+    for (const cents of [-7, 7]) this.tone(out, hz, t, dur, gain, 'sawtooth', 0.02, 1700, undefined, cents / 20, true, cents);
+  }
+
+  /** Silbido: seno con vibrato que entra suave y se queda en la sala y el eco. */
+  private whistle(hz: number, t: number, dur: number, gain: number) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator(), lfo = ctx.createOscillator();
+    const depth = ctx.createGain(), g = ctx.createGain();
+    o.frequency.setValueAtTime(hz * 0.97, t);
+    o.frequency.exponentialRampToValueAtTime(hz, t + 0.04);
+    lfo.frequency.value = 5.8;
+    depth.gain.value = hz * 0.005;
+    lfo.connect(depth).connect(o.frequency);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(gain, t + 0.03);
+    g.gain.setTargetAtTime(0.0001, t + dur * 0.7, 0.05);
+    o.connect(g);
+    for (const out of [this.music, this.echo, this.room]) g.connect(out);
+    for (const x of [o, lfo]) { x.start(t); x.stop(t + dur + 0.25); }
+  }
+
+  /** Palmas: tres chasquidos muy juntos y la cola. */
+  private clap(t: number, level: number) {
+    for (const at of [0, 0.011, 0.023]) this.burst(this.music, t + at, 0.02, 1500, 0.3 * level, 'bandpass', 0.1);
+    this.burst(this.music, t + 0.03, 0.13, 1300, 0.26 * level, 'bandpass', -0.1, true);
   }
 
   /** Acorde de tres osciladores desafinados y abiertos a los lados. */
@@ -360,17 +440,45 @@ class AudioEngine {
     d.linearRampToValueAtTime(1, t + 0.22);
   }
 
+  /** Público: un murmullo que crece y se apaga, con palmas sueltas. */
+  private crowd(t: number, dur: number, level: number) {
+    const ctx = this.ctx!;
+    for (const [hz, pan] of [[700, -0.5], [1250, 0.5], [2100, 0]]) {
+      const src = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+      src.buffer = this.noise;
+      src.loop = true;
+      f.type = 'bandpass';
+      f.frequency.setValueAtTime(hz * 0.85, t);
+      f.frequency.linearRampToValueAtTime(hz * 1.15, t + dur * 0.35);
+      f.Q.value = 1.4;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.34 * level, t + dur * 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      let end: AudioNode = src.connect(f).connect(g);
+      if (pan && ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = pan;
+        end = end.connect(p);
+      }
+      end.connect(this.sfx);
+      src.start(t, Math.random() * 0.5);
+      src.stop(t + dur + 0.05);
+    }
+    for (let i = 0; i < 14; i++) this.burst(this.sfx, t + 0.1 + Math.random() * dur * 0.7, 0.025, 1200 + Math.random() * 900, 0.16 * level, 'bandpass', Math.random() * 1.6 - 0.8);
+  }
+
   fx(name: Sfx, power = 0.6) {
     const { ctx } = this;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     const o = this.sfx;
-    const notes = (list: number[], gap: number, type: OscillatorType = 'triangle', g = 0.22) =>
-      list.forEach((n, i) => this.tone(o, midiHz(n), t + i * gap, gap * 2.2, g, type, 0.004));
     switch (name) {
+      // Guante: chasquido, golpe seco y un grave que se nota en el pecho; los fuertes dejan cola en la sala.
       case 'hit':
-        this.tone(o, 170 - power * 60, t, 0.14 + power * 0.1, 0.5 + power * 0.4, 'sine', 0.001, undefined, 45);
-        this.burst(o, t, 0.06 + power * 0.06, 900 + power * 900, 0.5 + power * 0.4, 'bandpass');
+        this.burst(o, t, 0.012, 4200, 0.35 + power * 0.35, 'highpass');
+        this.burst(o, t, 0.06 + power * 0.06, 900 + power * 900, 0.5 + power * 0.4, 'bandpass', 0, power > 0.6);
+        this.tone(o, 190 - power * 60, t, 0.14 + power * 0.12, 0.5 + power * 0.4, 'sine', 0.001, undefined, 42);
+        if (power > 0.6) this.tone(o, 82, t + 0.01, 0.3, 0.45 * power, 'sine', 0.004, undefined, 36);
         break;
       case 'whoosh': this.burst(o, t, 0.14, 700, 0.18, 'bandpass'); break;
       // Hoja cortando el aire: un silbido que sube.
@@ -381,28 +489,71 @@ class AudioEngine {
         this.tone(o, 330 + power * 80, t, 0.09, 0.45, 'triangle', 0.001, 1800, 180);
         for (const h of [2400, 3610]) this.tone(o, h, t + 0.01, 0.5, 0.05, 'sine', 0.002, undefined, undefined, 0, true);
         break;
-      case 'block': this.burst(o, t, 0.08, 420, 0.7, 'lowpass'); break;
-      case 'hurt': this.tone(o, 210, t, 0.25, 0.4, 'sawtooth', 0.004, 900, 80); break;
-      case 'bell': for (const h of [1, 2.76, 5.4]) this.tone(o, 660 * h, t, 1.4 / h, 0.25 / h, 'sine', 0.002); break;
-      case 'perfect': notes([84, 91], 0.045); break;
-      case 'good': notes([79], 0.06); break;
-      case 'miss': this.tone(o, 120, t, 0.16, 0.25, 'triangle', 0.004, undefined, 70); break;
+      case 'block':
+        this.burst(o, t, 0.09, 520, 1.3, 'lowpass');
+        this.tone(o, 240, t, 0.09, 0.45, 'triangle', 0.001, undefined, 130);
+        break;
+      case 'hurt':
+        this.streak = 0;
+        this.tone(o, 210, t, 0.25, 0.3, 'sawtooth', 0.004, 900, 80);
+        this.tone(o, 95, t, 0.22, 0.45, 'sine', 0.002, undefined, 40);
+        break;
+      case 'bell':
+        for (const at of [0, 0.22]) for (const h of [1, 2.76, 5.4]) this.tone(o, 660 * h, t + at, 1.4 / h, 0.22 / h, 'sine', 0.002, undefined, undefined, 0, true);
+        break;
+      // Cada acierto seguido sube un peldaño: la racha se oye.
+      case 'perfect': {
+        this.streak = t - this.lastPerfect < 2.5 ? Math.min(9, this.streak + 1) : 0;
+        this.lastPerfect = t;
+        const n = 72 + [0, 2, 4, 7, 9, 12, 14, 16, 19, 21][this.streak];
+        this.marimba(midiHz(n), t, 0.24, 0, o);
+        this.marimba(midiHz(n + 7), t + 0.05, 0.2, 0.2, o);
+        this.tone(o, midiHz(n + 24), t + 0.05, 0.35, 0.05, 'sine', 0.002, undefined, undefined, -0.2, true);
+        break;
+      }
+      case 'good': this.marimba(midiHz(76), t, 0.2, 0, o); break;
+      case 'miss':
+        this.streak = 0;
+        this.tone(o, 120, t, 0.16, 0.25, 'triangle', 0.004, undefined, 70);
+        break;
       case 'charge': this.tone(o, 220 + power * 440, t, 0.4, 0.22, 'sawtooth', 0.02, 2400, 330 + power * 760); break;
       case 'wave':
         this.tone(o, 900, t, 0.9, 0.34, 'sawtooth', 0.01, 3200, 90);
         this.tone(o, 70, t, 0.9, 0.5, 'triangle', 0.01);
         this.burst(o, t, 0.8, 1800, 0.4, 'bandpass');
         break;
-      case 'coin': notes([88, 93], 0.06, 'square', 0.08); break;
-      case 'break': this.burst(o, t, 0.28, 1400, 0.6, 'lowpass'); break;
-      case 'rep': notes([72, 79], 0.07); break;
-      case 'tick': this.tone(o, 880, t, 0.07, 0.2, 'square', 0.002, 2500); break;
-      case 'go': notes([76, 83, 88], 0.07, 'square', 0.1); break;
-      case 'win': notes([72, 76, 79, 84, 79, 84], 0.13, 'square', 0.13); break;
-      case 'lose': notes([67, 63, 60, 55], 0.2, 'triangle', 0.25); break;
-      case 'move': this.tone(o, 520, t, 0.05, 0.09, 'triangle', 0.002); break;
-      case 'ok': notes([76, 81], 0.05, 'triangle', 0.16); break;
-      case 'crowd': this.burst(o, t, 1.3, 1100, 0.22, 'bandpass'); break;
+      case 'coin':
+        [88, 95].forEach((n, i) => this.tone(o, midiHz(n), t + i * 0.06, i ? 0.4 : 0.12, 0.24, 'sine', 0.002, undefined, undefined, 0.2, true));
+        this.tone(o, midiHz(107), t + 0.06, 0.2, 0.04, 'sine', 0.002);
+        break;
+      case 'break':
+        this.burst(o, t, 0.34, 1400, 0.6, 'lowpass', 0, true);
+        this.tone(o, 110, t, 0.4, 0.55, 'sine', 0.002, undefined, 32);
+        for (const at of [0.02, 0.07, 0.13]) this.burst(o, t + at, 0.05, 3800, 0.18, 'bandpass', at * 5 - 0.35);
+        break;
+      case 'rep': [72, 79].forEach((n, i) => this.marimba(midiHz(n), t + i * 0.07, 0.22, 0, o)); break;
+      case 'tick': this.marimba(midiHz(81), t, 0.3, 0, o); break;
+      // Silbato de árbitro: dos tonos muy juntos que trinan.
+      case 'go':
+        for (const [at, dur] of [[0, 0.09], [0.13, 0.32]]) {
+          for (const hz of [2300, 2385]) this.tone(o, hz, t + at, dur, 0.09, 'sine', 0.008, undefined, undefined, 0, true);
+          this.burst(o, t + at, dur, 2600, 0.07, 'bandpass');
+        }
+        break;
+      // Fanfarria de podio con público.
+      case 'win':
+        ([[72, 0], [72, 0.13], [72, 0.26], [76, 0.39], [74, 0.62], [76, 0.78], [79, 0.94]] as const).forEach(([n, at], i) => {
+          const dur = i === 6 ? 0.9 : i === 3 ? 0.22 : 0.13;
+          for (const d of [0, -5, -12]) this.brass(midiHz(n + d), t + at, dur, d ? 0.07 : 0.11, o);
+          if (i === 0 || i === 3 || i === 6) this.tone(o, 98, t + at, 0.4, 0.4, 'sine', 0.002, undefined, 60);
+        });
+        [84, 88, 91, 96].forEach((n, i) => this.marimba(midiHz(n), t + 0.98 + i * 0.07, 0.16, i * 0.2 - 0.3, o));
+        this.crowd(t + 0.35, 2.2, 0.8);
+        break;
+      case 'lose': [67, 64, 62, 60].forEach((n, i) => this.marimba(midiHz(n - 5), t + i * 0.2, 0.28, 0, o)); break;
+      case 'move': this.marimba(midiHz(79), t, 0.1, 0, o); break;
+      case 'ok': [76, 83].forEach((n, i) => this.marimba(midiHz(n), t + i * 0.055, 0.2, 0, o)); break;
+      case 'crowd': this.crowd(t, 1.6, 1); break;
     }
   }
 

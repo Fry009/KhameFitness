@@ -48,6 +48,9 @@ public final class MainActivity extends GameActivity {
     /** Une el juego, que se dibuja aquí, con la tele que lo enseña: solo pasa el acuerdo de la emisión. */
     private final GameRelay cast = new GameRelay();
     private volatile Dialer target;
+    /** Dirección en la WiFi del PC que está al otro lado del cable, por si se suelta. */
+    private volatile InetSocketAddress cablePc;
+    private static final java.util.regex.Pattern PC_OPEN = java.util.regex.Pattern.compile("\"open\":\"http://(\\d{1,3}(?:\\.\\d{1,3}){3}):(\\d{2,5})/");
     private volatile String scanned = "null";
     private final Map<String, String> found = new ConcurrentHashMap<>();
     private NsdManager nsd;
@@ -102,7 +105,8 @@ public final class MainActivity extends GameActivity {
         String host = u.getQueryParameter("h");
         String port = u.getQueryParameter("p");
         if (host == null || port == null || !host.matches("\\d{1,3}(\\.\\d{1,3}){3}") || !port.matches("\\d{2,5}")) return;
-        scanned = "{\"host\":" + Radio.json(host) + ",\"port\":" + port + "}";
+        String bt = u.getQueryParameter("bt");
+        scanned = "{\"host\":" + Radio.json(host) + ",\"port\":" + port + (bt == null ? "" : ",\"bt\":" + Radio.json(bt)) + "}";
     }
 
     private synchronized void stopSharing() {
@@ -148,6 +152,18 @@ public final class MainActivity extends GameActivity {
             throw new IOException(e);
         }
         return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private static LocalServer.Conn call(InetSocketAddress to) throws IOException {
+        Socket s = new Socket();
+        try {
+            s.setTcpNoDelay(true);
+            s.connect(to, 4000);
+            return new LocalServer.Conn(s.getInputStream(), s.getOutputStream(), false, s);
+        } catch (IOException e) {
+            s.close();
+            throw e;
+        }
     }
 
     /** Copia la conexión del WebView hacia la TV, byte a byte y en los dos sentidos. */
@@ -242,10 +258,14 @@ public final class MainActivity extends GameActivity {
             stopSharing();
             scanned = "null";
             target = () -> {
-                Socket s = new Socket();
-                s.setTcpNoDelay(true);
-                s.connect(new InetSocketAddress(host, port), 4000);
-                return new LocalServer.Conn(s.getInputStream(), s.getOutputStream(), false, s);
+                InetSocketAddress pc = cablePc;
+                boolean cable = host.equals("127.0.0.1");
+                try {
+                    return call(new InetSocketAddress(host, port));
+                } catch (IOException e) {
+                    if (!cable || pc == null) throw e;
+                    return call(pc); // se ha soltado el cable: se sigue por WiFi
+                }
             };
         }
 
@@ -274,6 +294,14 @@ public final class MainActivity extends GameActivity {
         @JavascriptInterface public void playHere() {
             stopSharing();
             target = null;
+        }
+
+        @JavascriptInterface public void bluetoothSettings() {
+            runOnUiThread(() -> {
+                try {
+                    startActivity(new Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS));
+                } catch (android.content.ActivityNotFoundException ignored) { }
+            });
         }
 
         @JavascriptInterface public void enableBluetooth() {
@@ -317,6 +345,8 @@ public final class MainActivity extends GameActivity {
                 StringBuilder answer = new StringBuilder();
                 for (int n; answer.length() < 4096 && (n = s.getInputStream().read(buf)) > 0; ) answer.append(new String(buf, 0, n, "US-ASCII"));
                 up = answer.indexOf("phoneUrls") >= 0;
+                java.util.regex.Matcher m = PC_OPEN.matcher(answer);
+                if (up && m.find()) cablePc = new InetSocketAddress(m.group(1), Integer.parseInt(m.group(2)));
             } catch (IOException ignored) { }
             if (up) found.put(CABLE, "{\"name\":\"PC\",\"host\":\"127.0.0.1\",\"port\":" + Radio.PC_PORT + "}");
             else found.remove(CABLE);

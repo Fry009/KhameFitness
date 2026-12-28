@@ -1,6 +1,6 @@
 {
   "name": "khamebox-fitness",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "private": true,
   "type": "module",
   "engines": {
@@ -21,6 +21,7 @@
     "@mediapipe/tasks-vision": "^1.5.0",
     "@react-three/fiber": "^9.8.2",
     "bonjour-service": "^1.4.4",
+    "jsqr": "^1.4.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
