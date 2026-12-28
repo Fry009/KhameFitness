@@ -375,7 +375,7 @@ function SwordGame({ spec }: { spec: Of<'sword'> }) {
         <div className={`mult x${run.multiplier}`}><b>×{run.multiplier}</b><span>Combo {run.combo}</span>
           <i className="lives" aria-label={`${run.lives} vidas`}>{Array.from({ length: LIVES }, (_, k) => <i key={k} className={k < run.lives ? 'on' : ''} />)}</i></div>
       </div>
-      {t < first &&<div className="big"><h2>{Math.max(1, Math.ceil(first - t))}</h2><p>{spec.style === 'dual' ? 'Una espada en cada mano' : spec.style === 'two' ? 'Junta las manos en la empuñadura' : 'La espada va en tu mano buena'}</p></div>}
+      {t < first &&<div className="big"><h2>{Math.max(1, Math.ceil(first - t))}</h2><p>{spec.style === 'dual' ? 'Una espada en cada mano' : spec.style === 'two' ? 'Junta las manos en la empuñadura' : 'La espada va en tu mano buena'}. Solo cortan los tajos rápidos</p></div>}
       {cue && <div className="cue">{cue}</div>}
       <Fit session={session} />
     </>

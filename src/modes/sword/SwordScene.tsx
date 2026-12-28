@@ -20,7 +20,9 @@ export const RIGHT = '#3d8bff';
 const STEEL = '#eef6ff';
 const FOG = '#e3efd9';
 const SLOTS = 18;
-const TRAIL = 12;
+const TRAIL = 18;
+/** Cámara lenta tras un tajo espectacular: cuánto frena la fruta, cuánto dura (s) y cada cuánto puede salir. */
+const SLOW = 0.3, SLOW_TIME = 0.55, SLOW_REST = 2.5;
 /** Tono de la hoja: cada espada el de su mano; a dos manos, acero. */
 const tint = (s: Sword) => (s.hand === 'L' ? LEFT : s.hand === 'R' ? RIGHT : '#9fe8ff');
 
@@ -194,6 +196,41 @@ function SwordMesh({ index, blades, look }: { index: number; blades: Blades; loo
   );
 }
 
+/** Destello del tajo: una línea de luz que cruza la fruta en el sentido del corte. */
+const FLASHES = 6, FLASH_TIME = 0.32;
+class Flashes {
+  items = Array.from({ length: FLASHES }, () => ({ x: 0, y: 0, a: 0, size: 1, life: 0, color: new THREE.Color() }));
+  private next = 0;
+  add(x: number, y: number, a: number, size: number, color: string) {
+    const it = this.items[this.next];
+    this.next = (this.next + 1) % FLASHES;
+    Object.assign(it, { x, y, a, size, life: 1 });
+    it.color.set(color);
+  }
+}
+
+function FlashMesh({ flashes }: { flashes: Flashes }) {
+  const refs = useRef<(THREE.Mesh | null)[]>([]);
+  const mats = useMemo(() => Array.from({ length: FLASHES }, () => new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false })), []);
+  // Un rombo muy estirado: ancho en medio y en punta por los extremos.
+  const geo = useMemo(() => new THREE.CircleGeometry(1, 4), []);
+  useEffect(() => () => { mats.forEach((m) => m.dispose()); geo.dispose(); }, [mats, geo]);
+  useFrame((_, raw) => {
+    flashes.items.forEach((it, i) => {
+      const m = refs.current[i]!;
+      it.life = Math.max(0, it.life - Math.min(raw, 0.05) / FLASH_TIME);
+      m.visible = it.life > 0;
+      if (!m.visible) return;
+      m.position.set(it.x, it.y, FRUIT_Z + 0.35);
+      m.rotation.z = it.a;
+      m.scale.set(it.size * (1.25 - it.life * 0.5), 0.035 * it.size * it.life, 1);
+      mats[i].color.copy(it.color);
+      mats[i].opacity = it.life;
+    });
+  });
+  return <>{mats.map((m, i) => <mesh key={i} ref={(r) => { refs.current[i] = r; }} material={m} geometry={geo} visible={false} renderOrder={5} />)}</>;
+}
+
 /** Manchas de zumo en el fondo: salpican al cortar y se van borrando. */
 const SPLATS = 14;
 const SPLAT_Z = FRUIT_Z - 0.7;
@@ -263,6 +300,9 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   const swishAt = useRef([0, 0]);
   const overAt = useRef(Infinity);
   const splats = useMemo(() => new Splats(), []);
+  const flashes = useMemo(() => new Flashes(), []);
+  /** Cámara lenta: lo que queda, lo que falta para la siguiente y cuánto se acerca la cámara. */
+  const slow = useRef({ left: 0, rest: 0, zoom: 0 });
   const mats = useMemo(() => Array.from({ length: SLOTS }, () => ({
     skin: new THREE.MeshPhongMaterial({ shininess: 70, side: THREE.DoubleSide }),
     flesh: new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }),
@@ -280,14 +320,18 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   }, []);
 
   useGameLoop(session, (dt) => {
-    clock.t += dt;
+    const sl = slow.current;
+    sl.left = Math.max(0, sl.left - dt);
+    sl.rest = Math.max(0, sl.rest - dt);
+    // La fruta se frena y vuelve a su ritmo poco a poco; la espada va siempre a tiempo real.
+    clock.t += dt * (sl.left > 0 ? SLOW + (1 - SLOW) * (1 - Math.min(1, sl.left / 0.25)) : 1);
     const { body, world } = input;
     blades.update(world, dt, body.x, body.crouch);
     // Silbido al blandir, como mucho cada cuarto de segundo por espada.
     blades.swords.forEach((s, i) => {
       if (s.slashing && clock.t - swishAt.current[i] > 0.28) {
         swishAt.current[i] = clock.t;
-        audio.fx('swish', Math.min(1, 0.4 + (s.speed - 1.8) / 5));
+        audio.fx('swish', Math.min(1, 0.4 + (s.speed - 2.5) / 7));
       }
     });
     run.update(clock.t, blades.swords);
@@ -298,7 +342,14 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
         if (f.gold) audio.fx('coin');
         const juice = f.gold ? GOLD : COLORS[f.kind][1];
         splats.add(f.cutX, f.cutY, juice, f.r);
-        debris.burst(f.cutX, f.cutY, FRUIT_Z, 10 + Math.round(e.speed * 2), 1.6 + e.speed * 0.3, juice, 0.05);
+        const epic = e.multi > 1 || f.gold;
+        debris.burst(f.cutX, f.cutY, FRUIT_Z, Math.min(34, (epic ? 18 : 12) + Math.round(e.speed * 2)), 1.6 + Math.min(10, e.speed) * 0.3, juice, 0.06);
+        flashes.add(f.cutX, f.cutY, f.cutAngle, epic ? 1.5 : e.perfect ? 1.15 : 0.8, f.gold ? GOLD : '#ffffff');
+        // Dos o más de un tajo, o la dorada: cámara lenta para verlo.
+        if (epic && sl.rest <= 0) {
+          sl.left = SLOW_TIME;
+          sl.rest = SLOW_REST;
+        }
         impact.glow = lights ? 0.6 : 0.2;
         impact.hit(f.cutX, f.cutY, FRUIT_Z + 0.05, e.perfect ? 0.5 : 0.36, f.gold ? GOLD : '#ffffff');
         shake.hit(e.perfect ? 0.12 : 0.07);
@@ -326,7 +377,9 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
   useFrame(({ camera }, raw) => {
     const dt = Math.min(raw, 0.05);
     // Cámara quieta: delante del jugador, mirando a donde vuela la fruta.
-    camera.position.set(0, 1.4, 0.9);
+    const sl = slow.current;
+    sl.zoom += ((sl.left > 0 ? 1 : 0) - sl.zoom) * (1 - Math.exp(-dt * 9));
+    camera.position.set(0, 1.4, 0.9 - sl.zoom * 0.14);
     camera.rotation.set(-0.1, 0, 0);
     shake.apply(camera, dt);
     debris.update(dt);
@@ -362,6 +415,7 @@ export function SwordScene({ run, blades, session, onOver, clock }: { run: Sword
       {blades.swords.map((_, i) => <SwordMesh key={i} index={i} blades={blades} look={look} />)}
       <Air kind="hojas" />
       <SplatMesh splats={splats} />
+      <FlashMesh flashes={flashes} />
       <ImpactMesh impact={impact} />
       <DebrisMesh debris={debris} />
     </>

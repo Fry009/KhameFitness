@@ -47,12 +47,18 @@
   - Cada rutina empieza por un ejercicio distinto, celebra el objetivo cumplido y, si la cámara no ve las piernas, cambia lo que no se puede contar (`withoutLegs`).
   - Falta probarlo con la cámara de verdad: umbrales en `CONE` y `LOW`.
 
+- **1.0.6** (en pruebas, sin publicar): Fruta al vuelo más arcade.
+  - Solo corta un tajo rápido y con dirección: la punta avanza 42 cm en 0,15 s casi en línea recta (`SLASH_REACH`, `KEEP_SPEED` en `blade.ts`). No cuentan el temblor, los pasos ni la mano quieta.
+  - La fruta entra por ocho sitios (abajo, esquinas, lados y arriba) y en oleadas: abanico, cruce, lluvia, ráfaga y rodeo (`run.ts`).
+  - Fruta casi el doble de grande en pantalla y un 30 % más de vuelo (`SIZE`, `FLOAT`). Cortar varias de un tajo, o la dorada, da cámara lenta, acercamiento y destello (`SLOW` en `SwordScene.tsx`).
+  - Las bombas solo estallan si la hoja las toca de verdad.
+
 ## Pendiente
 
 - **Probar Fruta al vuelo y las ayudas del menú con la cámara de verdad.** Ajustar si hace falta:
   - velocidad de la fruta que entra por los lados
   - cantidad de bombas
-  - umbral del tajo (`SLASH_TRAVEL`, `SLASH_SPEED`)
+  - umbral del tajo (`SLASH_REACH`, `KEEP_SPEED`)
 - **Precio de 1,99 €.** Play no deja pasar a pago una app que salió gratis. Propuesto: desbloqueo con un solo pago dentro de la app, con algo gratis para probar. Falta que Fran decida qué queda gratis. Las cuentas de KhameSoul, como testers de licencia, lo tendrían sin pagar.
 - **Aventura**: obstáculos para golpear agachado y para moverse de lado.
 - **Voz del robot** (la de Loquendo se descartó).
@@ -60,7 +66,7 @@
 
 ## Cómo compilar y subir
 
-- Web: `npm run build`. Tests: `npx vitest run` (183).
+- Web: `npm run build`. Tests: `npx vitest run` (200).
 - APK/AAB: `scripts/build-apk.sh` (con `AAB=1` sale el bundle de Play).
   - La firma está en `~/Documents/claves/khamefitness-keystore.properties`, fuera del repo.
   - La versión sale de `package.json`: código `a*10000+b*100+c`.

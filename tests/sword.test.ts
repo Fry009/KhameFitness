@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Blades, BLADE, type Sword, type V3 } from '../src/modes/sword/blade';
-import { at, buildStage, FRUIT_Z, GRAVITY, slices, STAGES, SwordRun, type Fruit } from '../src/modes/sword/run';
+import { at, buildStage, FRUIT_Z, slices, STAGES, SwordRun, type Fruit } from '../src/modes/sword/run';
 import { LM } from '../src/pose/types';
 
 /** Postura mínima en coordenadas del detector (Y abajo, Z hacia la cámara negativa). */
@@ -18,12 +18,40 @@ function pose(parts: Partial<Record<number, [number, number, number]>>) {
 }
 
 const sword = (from: [V3, V3], to: [V3, V3], speed = 4, hand: Sword['hand'] = 'R'): Sword =>
-  ({ hand, on: true, prevGrip: from[0], prevTip: from[1], grip: to[0], tip: to[1], speed, slashing: speed >= 1.8 });
+  ({ hand, on: true, prevGrip: from[0], prevTip: from[1], grip: to[0], tip: to[1], speed, slashing: speed >= 2 });
 /** Un tajo de lado a lado que pasa por (x, y) con la punta. */
 const across = (x: number, y: number, speed = 4): Sword =>
   sword([[x - 0.9, y - 0.3, -0.4], [x - 0.5, y, -1.2]], [[x + 0.1, y - 0.3, -0.4], [x + 0.5, y, -1.2]], speed);
-/** Primer instante en que la fruta está en lo alto. */
-const peak = (f: Fruit) => f.t + f.vy / GRAVITY;
+/** ¿Está al alcance de la hoja? */
+const near = ([x, y]: [number, number]) => Math.abs(x) < 0.9 && y > 0.6 && y < 2.1;
+/** Instante en medio de su primer paso por delante del jugador. */
+const peak = (f: Fruit) => {
+  let a = 0;
+  while (a < f.end && !near(at(f, f.t + a))) a += 0.01;
+  let b = a;
+  while (b < f.end && near(at(f, f.t + b))) b += 0.01;
+  return f.t + (a + b) / 2;
+};
+/** Mueve la espada durante `secs` con poses a `fps`; dice si en algún momento ha cortado. */
+function wield(style: 'one' | 'two', secs: number, fps: number, at: (t: number) => { x: number; y: number; body?: number }) {
+  const b = new Blades(style, 'R');
+  let cut = false;
+  let w = pose({}), body = 0;
+  for (let i = 0, last = -1; i < secs * 60; i++) {
+    const k = Math.floor((i / 60) * fps);
+    if (k !== last) {
+      last = k;
+      const p = at(k / fps);
+      // Coordenadas del detector: la derecha del jugador es X negativa, y arriba, Y negativa.
+      const wrist = (o: number): [number, number, number] => [-p.x + o, -0.45 - p.y, -0.4];
+      w = pose({ [LM.wristL]: wrist(0.04), [LM.wristR]: wrist(-0.04), [LM.elbowL]: [0.12 - p.x * 0.4, -0.25, -0.15], [LM.elbowR]: [-0.12 - p.x * 0.4, -0.25, -0.15] });
+      body = p.body ?? 0;
+    }
+    b.update(w, 1 / 60, body);
+    cut ||= b.swords[0].slashing;
+  }
+  return cut;
+}
 
 describe('fruta al vuelo', () => {
   it('la hoja sale de la mano, mide lo que debe y sigue al antebrazo', () => {
@@ -58,11 +86,11 @@ describe('fruta al vuelo', () => {
     const [f, g] = run.fruits;
     const t = peak(f);
     const [x, y] = at(f, t);
-    expect(y).toBeGreaterThan(1.3);
+    expect(y).toBeGreaterThan(1);
     run.update(t, [across(x, y)]);
     expect(f.state).toBe('cut');
     expect(run.drain()[0]).toMatchObject({ e: 'cut' });
-    run.update(g.t + 2 * g.vy / GRAVITY + 0.1, []);
+    run.update(g.t + g.end + 0.01, []);
     expect(g.state).toBe('miss');
     expect(run.combo).toBe(0);
     expect(run.drain().some((e) => e.e === 'miss')).toBe(true);
@@ -86,13 +114,61 @@ describe('fruta al vuelo', () => {
     expect(slashed).toBe(true);
   });
 
+  it('la espada puesta en medio, moviéndose despacio, temblando o andando con ella, no corta', () => {
+    for (const style of ['one', 'two'] as const) for (const fps of [15, 20, 30]) {
+      expect(wield(style, 3, fps, () => ({ x: 0, y: 0 }))).toBe(false);
+      // Paseándola de lado a lado en un segundo y medio.
+      expect(wield(style, 3, fps, (t) => ({ x: 0.35 * Math.sin((t * Math.PI) / 1.5), y: 0.05 }))).toBe(false);
+      // Temblor de la cámara, de una pose a la siguiente.
+      expect(wield(style, 3, fps, (t) => ({ x: Math.round(t * fps) % 2 ? 0.03 : -0.03, y: 0 }))).toBe(false);
+      // Dos pasos a un lado con la espada quieta.
+      expect(wield(style, 2, fps, (t) => ({ x: 0, y: 0, body: t < 0.5 ? 0 : 2 }))).toBe(false);
+    }
+  });
+
+  it('un tajo rápido corta en cualquier dirección, aunque lleguen pocas poses', () => {
+    const go = (t: number) => Math.max(0, Math.min(1, (t - 0.5) / 0.25));
+    for (const style of ['one', 'two'] as const) for (const fps of [15, 20, 30]) {
+      expect(wield(style, 1.2, fps, (t) => ({ x: 0.4 - 0.8 * go(t), y: 0 }))).toBe(true);
+      expect(wield(style, 1.2, fps, (t) => ({ x: -0.4 + 0.8 * go(t), y: 0 }))).toBe(true);
+      expect(wield(style, 1.2, fps, (t) => ({ x: 0, y: 0.4 - 0.8 * go(t) }))).toBe(true);
+      expect(wield(style, 1.2, fps, (t) => ({ x: 0.3 - 0.6 * go(t), y: 0.35 - 0.6 * go(t) }))).toBe(true);
+    }
+  });
+
+  it('dos frutas del mismo tajo cuentan juntas; las de dos tajos seguidos, no', () => {
+    for (const [stroke, multi] of [[1, 2], [2, 1]]) {
+      const run = new SwordRun(STAGES[0], 'one');
+      const [f, g] = run.fruits.filter((x) => x.kind !== 'bomba');
+      Object.assign(g, { ...f, id: g.id, t: f.t + 0.1 });
+      const t = peak(f);
+      run.fruits.forEach((o) => { if (o !== f && o !== g) o.state = 'miss'; });
+      g.state = 'miss';
+      run.update(t, [Object.assign(across(...at(f, t)), { stroke: 1 })]);
+      g.state = 'on';
+      const s = Object.assign(across(...at(g, t + 0.1)), { stroke });
+      // La misma espada, que sigue su tajo o empieza otro.
+      const same = (run as unknown as { swing: Map<Sword, unknown> }).swing;
+      const [[, last]] = [...same];
+      same.set(s, last);
+      run.update(t + 0.1, [s]);
+      expect(run.drain().filter((e) => e.e === 'cut').map((e) => (e as { multi: number }).multi)).toEqual([1, multi]);
+    }
+  });
+
+  it('la mano quieta no corta aunque la punta pase rápido', () => {
+    const flick = sword([[0, 1.2, -0.5], [-0.6, 1.8, -1]], [[0.02, 1.2, -0.5], [0.6, 1.8, -1]], 6);
+    expect(slices(flick, 0, 1.2, 0.1)).toBeNull();
+    expect(slices(flick, 0, 1.8, 0.1)).not.toBeNull();
+  });
+
   it('un tajo lento solo empuja, y moverse rápido da tajo limpio', () => {
     const run = new SwordRun(STAGES[0], 'one');
     const f = run.fruits[0];
     const [x, y] = at(f, peak(f));
     run.update(peak(f), [across(x, y, 0.6)]);
     expect(f.state).toBe('on');
-    run.update(peak(f) + 0.01, [across(...at(f, peak(f) + 0.01), 3.5)]);
+    run.update(peak(f) + 0.01, [across(...at(f, peak(f) + 0.01), 6)]);
     expect(run.drain().find((e) => e.e === 'cut')).toMatchObject({ perfect: true });
   });
 
@@ -124,20 +200,32 @@ describe('fruta al vuelo', () => {
     expect(run.lives).toBe(3);
   });
 
-  it('la fruta entra desde abajo y desde los lados, fuera de la pantalla', () => {
-    const all = buildStage(STAGES[1]);
-    expect(all.some((f) => f.x0 < -2)).toBe(true);
-    expect(all.some((f) => f.x0 > 2)).toBe(true);
-    expect(all.some((f) => Math.abs(f.x0) < 1 && f.y0 < 0)).toBe(true);
-    // Desde un lado viene hacia el centro.
-    for (const f of all) if (Math.abs(f.x0) > 2) expect(Math.sign(f.vx)).toBe(-Math.sign(f.x0));
+  it('la fruta entra de todas partes, siempre desde fuera de la pantalla', () => {
+    for (const st of STAGES) {
+      const all = buildStage(st);
+      const some = (ok: (f: Fruit) => boolean) => expect(all.filter(ok).length).toBeGreaterThan(1);
+      some((f) => Math.abs(f.x0) < 1 && f.y0 < 0); // desde abajo
+      some((f) => Math.abs(f.x0) < 1 && f.y0 > 2.2); // desde arriba
+      for (const side of [-1, 1]) {
+        some((f) => f.x0 * side > 1.8 && f.y0 < 0.3); // esquina de abajo
+        some((f) => f.x0 * side > 1.8 && f.y0 > 0.3 && f.y0 < 1.5); // de lado
+        some((f) => f.x0 * side > 1.8 && f.y0 > 2.2); // esquina de arriba
+      }
+      for (const f of all) {
+        expect(Math.abs(f.x0) > 1.8 || f.y0 < 0 || f.y0 > 2.3).toBe(true);
+        if (Math.abs(f.x0) > 1.8) expect(Math.sign(f.vx)).toBe(-Math.sign(f.x0));
+      }
+      for (let i = 1; i < all.length; i++) expect(all[i].t).toBeGreaterThanOrEqual(all[i - 1].t);
+      // Nunca más piezas a la vez de las que caben en la escena.
+      for (let t = 0; t < st.seconds + 4; t += 0.1) expect(all.filter((f) => f.t <= t && t < f.t + f.end + 1.6).length).toBeLessThanOrEqual(18);
+    }
   });
 
   it('la que rebota vuelve a subir delante del jugador y se puede cortar tras el bote', () => {
     const run = new SwordRun(STAGES[2], 'one');
     const f = run.fruits.find((x) => x.rebound > 0 && x.kind !== 'bomba')!;
     expect(f).toBeDefined();
-    const after = f.t + f.land + f.rebound / GRAVITY; // en lo alto del bote
+    const after = f.t + f.land + f.rebound / f.g; // en lo alto del bote
     const [x, y] = at(f, after);
     expect(Math.abs(x)).toBeLessThan(1.1);
     expect(y).toBeGreaterThan(0.6);
@@ -152,17 +240,13 @@ describe('fruta al vuelo', () => {
   it('toda la fruta pasa por donde llegan los brazos y vuela lo bastante', () => {
     for (const st of STAGES) {
       for (const f of buildStage(st)) {
-        const [x, y] = at(f, peak(f));
-        expect(Math.abs(x)).toBeLessThan(0.9);
-        expect(y).toBeGreaterThan(1.3);
-        expect(y).toBeLessThan(2.0);
+        expect(near(at(f, peak(f)))).toBe(true);
         // Tiempo al alcance de los brazos: lo justo para reaccionar.
         let reach = 0;
         for (let t = 0; t < f.end; t += 0.02) {
-          const [px, py] = at(f, f.t + t);
-          if (Math.abs(px) < 0.9 && py > 0.6 && py < 2.1) reach += 0.02;
+          if (near(at(f, f.t + t))) reach += 0.02;
         }
-        expect(reach).toBeGreaterThan(0.75);
+        expect(reach).toBeGreaterThan(1);
       }
     }
     expect(FRUIT_Z).toBeLessThan(-0.6);

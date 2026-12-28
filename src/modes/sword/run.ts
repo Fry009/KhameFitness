@@ -1,9 +1,15 @@
 import { seeded } from '../../audio/songs';
 import type { Sword, SwordStyle } from './blade';
 
-// Fruta al vuelo: la fruta entra volando desde fuera de la pantalla (por abajo o por los lados),
-// a veces rebota en la tarima, y se corta con la espada o con la mano. Las bombas no se cortan:
+// Fruta al vuelo: la fruta entra volando desde fuera de la pantalla por cualquier sitio (abajo, las
+// esquinas, los lados y arriba), suelta o en oleadas, a veces rebota en la tarima, y se corta con la espada o con la mano. Las bombas no se cortan:
 // cada una que se corta quita una vida. La escena no se mueve: solo vuela la fruta.
+
+/** Por dónde entra la fruta. */
+export type From = 'abajo' | 'esquinaI' | 'esquinaD' | 'izquierda' | 'derecha' | 'arriba' | 'altoI' | 'altoD';
+/** Oleadas: abanico (todas a la vez desde abajo), cruce (una por cada lado), lluvia (desde arriba),
+ * ráfaga (una tras otra por el mismo sitio) y rodeo (de todas partes). */
+export type Volley = 'abanico' | 'cruce' | 'lluvia' | 'rafaga' | 'rodeo';
 
 export interface Stage {
   id: string;
@@ -12,10 +18,11 @@ export interface Stage {
   seconds: number;
   /** Segundos entre lanzamientos. */
   gap: number;
-  /** Parte de los lanzamientos que sacan dos o tres piezas a la vez. */
+  /** Parte de los lanzamientos que son una oleada de varias piezas. */
   burst: number;
-  /** Parte de los lanzamientos que entran por un lado en vez de por abajo. */
-  sides: number;
+  volleys: Volley[];
+  /** Piezas de más en cada oleada. */
+  extra: number;
   /** Parte de las piezas que rebotan una vez en la tarima. */
   bounce: number;
   /** Parte de las piezas que son bombas. */
@@ -26,9 +33,9 @@ export interface Stage {
 
 // Los ids no cambian: con ellos se guardan las estrellas y los récords.
 export const STAGES: Stage[] = [
-  { id: 'bosque', name: 'Huerto', text: 'Aprende el gesto: alguna bomba suelta', seconds: 60, gap: 1.55, burst: 0.1, sides: 0.3, bounce: 0.15, bombs: 0.06, gold: 0.06, seed: 3 },
-  { id: 'templo', name: 'Mercado', text: 'Fruta por todos lados y más bombas', seconds: 75, gap: 1.2, burst: 0.25, sides: 0.5, bounce: 0.25, bombs: 0.12, gold: 0.07, seed: 17 },
-  { id: 'tormenta', name: 'Tormenta tropical', text: 'Reflejos ninja: a puñados y sin respiro', seconds: 90, gap: 0.95, burst: 0.4, sides: 0.6, bounce: 0.3, bombs: 0.16, gold: 0.08, seed: 41 },
+  { id: 'bosque', name: 'Huerto', text: 'Aprende el gesto: alguna bomba suelta', seconds: 60, gap: 1.55, burst: 0.12, volleys: ['abanico', 'cruce'], extra: 0, bounce: 0.15, bombs: 0.06, gold: 0.06, seed: 3 },
+  { id: 'templo', name: 'Mercado', text: 'Fruta por todos lados y más bombas', seconds: 75, gap: 1.2, burst: 0.28, volleys: ['abanico', 'cruce', 'lluvia', 'rafaga'], extra: 0, bounce: 0.25, bombs: 0.12, gold: 0.07, seed: 17 },
+  { id: 'tormenta', name: 'Tormenta tropical', text: 'Reflejos ninja: a puñados y sin respiro', seconds: 90, gap: 0.95, burst: 0.42, volleys: ['abanico', 'cruce', 'lluvia', 'rafaga', 'rodeo'], extra: 1, bounce: 0.3, bombs: 0.16, gold: 0.08, seed: 41 },
 ];
 export const SWORD_STYLES: { v: SwordStyle; name: string; text: string }[] = [
   { v: 'two', name: 'A dos manos', text: 'Las dos manos juntas en la empuñadura' },
@@ -39,8 +46,10 @@ export const SWORD_STYLES: { v: SwordStyle; name: string; text: string }[] = [
 export const FRUITS = ['sandia', 'naranja', 'manzana', 'limon', 'pina', 'kiwi'] as const;
 export type FruitKind = (typeof FRUITS)[number] | 'bomba';
 /** Radio de cada pieza, en metros. */
-export const SIZE: Record<FruitKind, number> = { sandia: 0.21, naranja: 0.135, manzana: 0.13, limon: 0.115, pina: 0.16, kiwi: 0.11, bomba: 0.15 };
+export const SIZE: Record<FruitKind, number> = { sandia: 0.3, naranja: 0.2, manzana: 0.19, limon: 0.17, pina: 0.24, kiwi: 0.165, bomba: 0.18 };
 export const LIVES = 3;
+/** Velocidad de la punta (m/s) para un tajo limpio. */
+export const PERFECT = 5;
 
 /** Plano en el que vuela la fruta: al alcance de la hoja. */
 export const FRUIT_Z = -0.95;
@@ -52,8 +61,15 @@ export const FLOOR = 0.15;
 const BOUNCE = 0.72;
 /** Holgura alrededor de la fruta: la cámara del móvil no es exacta. */
 const REACH = 0.1;
-/** Por fuera de la pantalla, a los lados y por debajo. */
-const OUT_X = 2.5, OUT_Y = -0.45;
+/** Con las bombas, ninguna: solo estallan si la hoja las toca de verdad. */
+const REACH_BOMB = 0.02;
+/** Un punto de la espada corta si se mueve al menos esta parte de lo que se mueve la punta: la mano quieta no. */
+const MOVING = 0.35;
+/** Por fuera de la pantalla: a los lados, por debajo y por arriba. */
+const OUT_X = 2.3, OUT_Y = -0.45, OUT_TOP = 2.5;
+/** Ritmo del vuelo: con menos de 1 hace el mismo arco, pero flota más rato. */
+const FLOAT = 0.76;
+const EVERYWHERE: From[] = ['abajo', 'abajo', 'esquinaI', 'esquinaD', 'izquierda', 'derecha', 'arriba', 'altoI', 'altoD'];
 
 export interface Fruit {
   id: number;
@@ -64,6 +80,8 @@ export interface Fruit {
   y0: number;
   vx: number;
   vy: number;
+  /** Su gravedad: la que cae de arriba o cruza de lado flota más, para dar tiempo. */
+  g: number;
   r: number;
   gold: boolean;
   /** Cuándo toca la tarima por primera vez, con qué velocidad sale si rebota, y cuándo se da por perdida. */
@@ -90,58 +108,103 @@ export type SwordEvent =
 export function at(f: Fruit, now: number): [number, number] {
   const s = now - f.t;
   const x = f.x0 + f.vx * s;
-  if (!f.rebound || s < f.land) return [x, f.y0 + f.vy * s - (GRAVITY / 2) * s * s];
+  if (!f.rebound || s < f.land) return [x, f.y0 + f.vy * s - (f.g / 2) * s * s];
   const u = s - f.land;
-  return [x, FLOOR + f.rebound * u - (GRAVITY / 2) * u * u];
+  return [x, FLOOR + f.rebound * u - (f.g / 2) * u * u];
 }
 
 /** Instante (desde el lanzamiento) en que una pieza baja hasta la tarima. */
-const landing = (y0: number, vy: number) => (vy + Math.sqrt(vy * vy + 2 * GRAVITY * (y0 - FLOOR))) / GRAVITY;
+const landing = (y0: number, vy: number, g: number) => (vy + Math.sqrt(vy * vy + 2 * g * (y0 - FLOOR))) / g;
 
 /** Lanzamientos de una partida: siempre los mismos para cada escenario. */
 export function buildStage(stage: Stage): Fruit[] {
   const r = seeded(stage.seed * 7919);
   const list: Fruit[] = [];
   let id = 0;
-  type From = 'abajo' | 'izquierda' | 'derecha';
-  const make = (t: number, from: From, k: number, n: number, bomb: boolean): Fruit => {
-    const kind: FruitKind = bomb ? 'bomba' : FRUITS[Math.floor(r() * FRUITS.length)];
-    // Todas pasan por lo alto delante del jugador, a la altura del pecho o de la cabeza.
+  const pick = <T,>(l: readonly T[]) => l[Math.floor(r() * l.length)];
+  /** `spread`: sitio dentro de la oleada, de -0.5 a 0.5. */
+  const make = (t: number, from: From, spread: number, bomb: boolean): Fruit => {
+    const kind: FruitKind = bomb ? 'bomba' : pick(FRUITS);
+    const side = from === 'izquierda' || from === 'esquinaI' || from === 'altoI' ? -1 : 1;
+    // Todas pasan delante del jugador, a la altura del pecho o de la cabeza.
     const peakY = 1.35 + r() * 0.6;
-    const spread = n > 1 ? -0.5 + (k + 0.5) / n : 0;
-    let x0: number, y0: number, vx: number, vy: number;
+    let g = GRAVITY, x0: number, y0: number, vx: number, vy: number;
     if (from === 'abajo') {
-      x0 = n > 1 ? spread * 1.9 + (r() - 0.5) * 0.15 : (r() - 0.5) * 1.6;
+      x0 = spread * 1.9 + (r() - 0.5) * (spread ? 0.15 : 1.6);
       y0 = OUT_Y;
-      vy = Math.sqrt(2 * GRAVITY * (peakY - y0));
-      const air = landing(y0, vy);
-      vx = (((r() - 0.5) * 0.7) - x0) / air;
+      vy = Math.sqrt(2 * g * (peakY - y0));
+      vx = ((r() - 0.5) * 0.7 - x0) / landing(y0, vy, g);
+    } else if (from === 'arriba') {
+      // Cae a plomo, algo hacia el centro.
+      g = 1.2;
+      x0 = spread * 1.5 + (r() - 0.5) * (spread ? 0.15 : 1.3);
+      y0 = OUT_TOP;
+      vy = 0;
+      vx = -x0 * (0.1 + r() * 0.25);
+    } else if (from === 'altoI' || from === 'altoD') {
+      // Desde una esquina de arriba, en diagonal hacia el lado contrario.
+      g = 1.2;
+      x0 = side * (1.9 + r() * 0.3);
+      y0 = OUT_TOP - 0.1 + spread * 0.2;
+      vy = 0.2;
+      vx = -side * (1.45 + r() * 0.25);
     } else {
-      // Desde un lado: entra en diagonal, llega a lo alto cerca del centro y sigue hacia el otro lado.
-      const side = from === 'izquierda' ? -1 : 1;
-      const peakX = side * (0.1 + r() * 0.3) + spread * 0.5;
-      const rise = 1.15 + r() * 0.25;
-      x0 = side * OUT_X;
+      // De lado, casi plana y a la altura del pecho; o desde una esquina de abajo, con más arco.
+      const low = from === 'esquinaI' || from === 'esquinaD';
+      const rise = low ? 1 : 1.05 + r() * 0.15;
+      g = low ? 3.6 : 1.5;
+      const peakX = side * (0.1 + r() * 0.25) + spread * 0.4;
+      x0 = side * (low ? 2.05 : OUT_X);
       vx = (peakX - x0) / rise;
-      vy = GRAVITY * rise;
-      y0 = peakY - (GRAVITY / 2) * rise * rise;
+      vy = g * rise;
+      y0 = peakY - (g / 2) * rise * rise;
     }
-    const land = landing(y0, vy);
+    vx *= FLOAT;
+    vy *= FLOAT;
+    g *= FLOAT * FLOAT;
+    const land = landing(y0, vy, g);
     // Rebota si al caer aún queda delante del jugador; si no, se iría fuera antes de poder cortarla.
-    const xLand = x0 + vx * land;
-    const bounces = r() < stage.bounce && Math.abs(xLand) < 0.9;
-    const rebound = bounces ? BOUNCE * (GRAVITY * land - vy) : 0;
-    const end = land + (bounces ? (2 * rebound) / GRAVITY : 0);
-    return { id: id++, kind, t, x0, y0, vx, vy, r: SIZE[kind], gold: !bomb && r() < stage.gold, land, rebound, end, state: 'wait', cutT: 0, cutX: 0, cutY: 0, cutAngle: 0, spin: (r() - 0.5) * 6 };
+    const bounces = r() < stage.bounce && Math.abs(x0 + vx * land) < 0.9;
+    const rebound = bounces ? BOUNCE * (g * land - vy) : 0;
+    // Se pierde al caer del todo o al salir por el otro lado.
+    const out = vx ? (Math.sign(vx) * (OUT_X + 0.3) - x0) / vx : Infinity;
+    const end = Math.min(out, land + (2 * rebound) / g);
+    return { id: id++, kind, t, x0, y0, vx, vy, g, r: SIZE[kind], gold: !bomb && r() < stage.gold, land, rebound, end, state: 'wait', cutT: 0, cutX: 0, cutY: 0, cutAngle: 0, spin: (r() - 0.5) * 6 };
   };
-  // Tres segundos para colocarse antes de la primera.
-  for (let t = 3; t < stage.seconds - 2; t += stage.gap * (0.85 + r() * 0.3)) {
-    const n = r() < stage.burst ? 2 + (r() < 0.35 ? 1 : 0) : 1;
-    const from: From = r() < stage.sides ? (r() < 0.5 ? 'izquierda' : 'derecha') : 'abajo';
-    // La primera bomba no llega hasta pasado el arranque.
-    for (let k = 0; k < n; k++) list.push(make(t + k * 0.14, from, k, n, t > 8 && r() < stage.bombs));
+  /** Piezas de una oleada: por dónde, su sitio y cuánto después de la primera. */
+  const volley = (kind: Volley): { from: From; spread: number; wait: number }[] => {
+    const n = 2 + stage.extra + (r() < 0.4 ? 1 : 0);
+    const row = (from: From, gap: number) => Array.from({ length: n }, (_, k) => ({ from, spread: (k + 0.5) / n - 0.5 || 0.01, wait: k * gap }));
+    if (kind === 'abanico') return row('abajo', 0.05);
+    if (kind === 'lluvia') return row('arriba', 0.22);
+    if (kind === 'rafaga') return row(pick(EVERYWHERE.filter((x) => x !== 'abajo' && x !== 'arriba')), 0.3);
+    if (kind === 'cruce') {
+      const pair = pick([['izquierda', 'derecha'], ['esquinaI', 'esquinaD'], ['altoI', 'altoD']] as [From, From][]);
+      return Array.from({ length: n }, (_, k) => ({ from: pair[k % 2], spread: 0, wait: Math.floor(k / 2) * 0.35 }));
+    }
+    return (['abajo', 'izquierda', 'arriba', 'derecha'] as From[]).map((from, k) => ({ from, spread: 0, wait: k * 0.12 }));
+  };
+  // Los sitios van saliendo barajados: en cada vuelta se pasa por todos.
+  let bag: From[] = [];
+  const next = () => {
+    if (!bag.length) bag = [...EVERYWHERE];
+    return bag.splice(Math.floor(r() * bag.length), 1)[0];
+  };
+  // Tres segundos para colocarse antes de la primera, y las dos primeras suben desde abajo, de una en una.
+  let count = 0;
+  for (let t = 3; t < stage.seconds - 2; count++) {
+    const wave = count > 2 && r() < stage.burst ? volley(pick(stage.volleys)) : [{ from: count < 2 ? 'abajo' as From : next(), spread: 0, wait: 0 }];
+    // La primera bomba no llega hasta pasado el arranque, y como mucho una por oleada.
+    let bomb = false;
+    for (const w of wave) {
+      const is: boolean = !bomb && t > 8 && r() < stage.bombs;
+      bomb ||= is;
+      list.push(make(t + w.wait, w.from, w.spread, is));
+    }
+    // Tras una oleada, un respiro.
+    t += stage.gap * (0.85 + r() * 0.3) + (wave.length - 1) * 0.2;
   }
-  return list;
+  return list.sort((a, b) => a.t - b.t);
 }
 
 /** Distancia de un punto a un tramo, en el plano de la pantalla. */
@@ -153,14 +216,16 @@ function dist(px: number, py: number, ax: number, ay: number, bx: number, by: nu
 }
 
 /** ¿Ha pasado la espada (o la mano) por encima de un círculo entre dos fotogramas? Devuelve el sentido del tajo. */
-export function slices(s: Sword, x: number, y: number, r: number): [number, number] | null {
-  // De la punta a la empuñadura: vale cortar con cualquier parte, también con la mano sola.
+export function slices(s: Sword, x: number, y: number, r: number, reach = REACH): [number, number] | null {
+  const tip = Math.hypot(s.tip[0] - s.prevTip[0], s.tip[1] - s.prevTip[1]);
+  // De la punta a la empuñadura: vale cortar con cualquier parte que se mueva, también con la mano sola.
   for (const k of [1, 0.8, 0.6, 0.4, 0.2, 0]) {
     const ax = s.prevGrip[0] + (s.prevTip[0] - s.prevGrip[0]) * k;
     const ay = s.prevGrip[1] + (s.prevTip[1] - s.prevGrip[1]) * k;
     const bx = s.grip[0] + (s.tip[0] - s.grip[0]) * k;
     const by = s.grip[1] + (s.tip[1] - s.grip[1]) * k;
-    if (dist(x, y, ax, ay, bx, by) < r + REACH) return [bx - ax, by - ay];
+    if (Math.hypot(bx - ax, by - ay) < tip * MOVING) continue;
+    if (dist(x, y, ax, ay, bx, by) < r + reach) return [bx - ax, by - ay];
   }
   // La hoja de través barriendo hacia arriba o abajo: la fruta queda a un lado antes y al otro después.
   const side = (g: number[], t: number[]) => (t[0] - g[0]) * (y - g[1]) - (t[1] - g[1]) * (x - g[0]);
@@ -187,7 +252,7 @@ export class SwordRun {
   bestMulti = 0;
   private events: SwordEvent[] = [];
   private from = 0;
-  private swing = new Map<Sword, { t: number; n: number }>();
+  private swing = new Map<Sword, { t: number; n: number; stroke?: number }>();
   /** Rebotes ya avisados (un Set que dice si el id es nuevo). */
   private bounced = { ids: new Set<number>(), add(id: number) { const fresh = !this.ids.has(id); this.ids.add(id); return fresh; } };
 
@@ -199,8 +264,7 @@ export class SwordRun {
     return this.fruits.filter((f) => f.kind !== 'bomba').length;
   }
   get duration() {
-    const last = this.fruits[this.fruits.length - 1];
-    return last ? last.t + last.end + 1 : 0;
+    return this.fruits.reduce((m, f) => Math.max(m, f.t + f.end + 1), 0);
   }
   get multiplier() {
     return Math.min(4, 1 + Math.floor(this.combo / 6));
@@ -210,7 +274,7 @@ export class SwordRun {
   }
   get stars() {
     const r = this.ratio;
-    return r >= 0.85 ? 3 : r >= 0.65 ? 2 : r >= 0.4 ? 1 : 0;
+    return r >= 0.8 ? 3 : r >= 0.6 ? 2 : r >= 0.35 ? 1 : 0;
   }
 
   drain() {
@@ -242,7 +306,7 @@ export class SwordRun {
       for (const s of swords) {
         // Solo un tajo de verdad corta: en guardia, la espada no hace nada.
         if (!s.on || !s.slashing) continue;
-        const v = slices(s, x, y, f.r);
+        const v = slices(s, x, y, f.r, f.kind === 'bomba' ? REACH_BOMB : REACH);
         if (!v) continue;
         f.state = 'cut';
         f.cutT = now;
@@ -268,11 +332,11 @@ export class SwordRun {
   }
 
   private cut(f: Fruit, s: Sword, now: number) {
-    // Frutas de una misma espada con menos de un tercio de segundo entre ellas: un solo tajo.
+    // Frutas del mismo tajo de una espada.
     const prev = this.swing.get(s);
-    const multi = prev && now - prev.t < 0.35 ? prev.n + 1 : 1;
-    this.swing.set(s, { t: now, n: multi });
-    const perfect = s.speed > 3;
+    const multi = prev && prev.stroke === s.stroke && now - prev.t < 0.35 ? prev.n + 1 : 1;
+    this.swing.set(s, { t: now, n: multi, stroke: s.stroke });
+    const perfect = s.speed > PERFECT;
     this.combo++;
     this.maxCombo = Math.max(this.maxCombo, this.combo);
     this.bestMulti = Math.max(this.bestMulti, multi);
