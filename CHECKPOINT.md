@@ -35,14 +35,14 @@
   - **Menús con el mando**: el botón enfocado se ve claro y abajo sale qué hace (`src/tv/FocusHint.tsx`). El móvil muestra lo seleccionado en la tele (mensaje `focus`).
   - **Móvil**: la vista de la cámara muestra el fotograma entero (`object-fit: contain`). Tiene «Seguir» en la pausa y el menú vuelve a abrirse al salir de una partida.
 
-- **1.0.4** (10004, enviada a revisión el 28-12-2026 al 100 %):
+- **1.0.4** (10004, publicada el 28-12-2026):
   - **Emparejar con QR**: «Escanear QR» en la app. El QR lleva la IP y el nombre Bluetooth: si no hay WiFi, pasa a Bluetooth. Con la cámara del móvil abre `/abrir`, que lanza la app.
   - El servidor del PC sigue los cambios de IP (antes el QR se quedaba con la vieja).
   - **Música deportiva** en menú, gimnasio, combate, aventura y fruta, y dos canciones de ritmo nuevas (estilo `sport` en `songs.ts`). Efectos rehechos en `audio.ts`.
 
   - Si se suelta el cable, la app sigue por WiFi (`cablePc` en `MainActivity`). Falta confirmarlo con un móvil de verdad.
 
-- **1.0.5** (10005, 28-12-2026): gimnasio.
+- **1.0.5** (10005, enviada a revisión el 28-12-2026 al 100 %): gimnasio.
   - Ejercicios nuevos en `src/modes/gym/`: conos, bajo la barra, reflejos (`orders.ts`), baja y pega, saltos y patadas. Rutina «Agilidad».
   - Cada rutina empieza por un ejercicio distinto, celebra el objetivo cumplido y, si la cámara no ve las piernas, cambia lo que no se puede contar (`withoutLegs`).
   - Falta probarlo con la cámara de verdad: umbrales en `CONE` y `LOW`.
